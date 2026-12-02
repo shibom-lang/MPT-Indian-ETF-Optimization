@@ -1,0 +1,563 @@
+/**
+ * api/_hybridEngine.js
+ * Shared Institutional Hybrid Quant Engine for ETF Optima (Node / Vercel Serverless)
+ *
+ * Implements the 3-Layer Hybrid Recalibration Model:
+ *   1. Structural Anchor (65%): Full multi-year mean & Ledoit-Wolf-style shrunk covariance
+ *   2. Adaptive Regime Signal (35%): EWMA decay (126d return half-life, 63d covariance half-life)
+ *   3. Exact Capped-Simplex Optimizer (0 <= w_i <= 0.45, sum(w) = 1) + Monte Carlo Cloud
+ */
+
+export const RISK_FREE_RATE = 0.068; // India 10-Yr G-Sec 6.80% p.a.
+export const TRADING_DAYS = 252;
+export const MAX_WEIGHT = 0.45;
+export const HYBRID_ALPHA = 0.35;    // 65% LT anchor + 35% EWMA recent dynamics
+export const EWMA_HALFLIFE_RET = 126;
+export const EWMA_HALFLIFE_COV = 63;
+export const SHRINK_DELTA = 0.15;
+
+export const UNIVERSE = [
+  { id: 'NIFTYBEES.NS',  histProxy: null,            short: 'NiftyBees',  ticker: 'NIFTYBEES',  name: 'Nifty 50 BeES',      assetClass: 'Large Cap Equity',       color: '#0C2340', beta: 1.00,  divYield: 0.012, fbPrice: 296.51, fbPrev: 296.04 },
+  { id: 'JUNIORBEES.NS', histProxy: null,            short: 'JuniorBees', ticker: 'JUNIORBEES', name: 'Junior BeES',        assetClass: 'Next 50 Large-Mid',      color: '#990F3D', beta: 1.15,  divYield: 0.009, fbPrice: 799.55, fbPrev: 793.39 },
+  { id: 'BANKBEES.NS',   histProxy: null,            short: 'BankBees',   ticker: 'BANKBEES',   name: 'Bank BeES',          assetClass: 'Banking & Financials',   color: '#D97706', beta: 1.28,  divYield: 0.008, fbPrice: 666.79, fbPrev: 663.33 },
+  { id: 'MID150BEES.NS', histProxy: 'MID150CASE.NS', short: 'Mid150Bees', ticker: 'MID150BEES', name: 'Midcap 150 BeES',    assetClass: 'Midcap Growth Equity',   color: '#00665E', beta: 1.18,  divYield: 0.008, fbPrice: 238.36, fbPrev: 237.45 },
+  { id: 'MON100.NS',     histProxy: null,            short: 'Nasdaq100',  ticker: 'MON100',     name: 'Motilal Nasdaq 100', assetClass: 'US Tech & USD Hedge',    color: '#4A3E72', beta: 0.85,  divYield: 0.005, fbPrice: 303.31, fbPrev: 306.24 },
+  { id: 'GOLDBEES.NS',   histProxy: null,            short: 'GoldBees',   ticker: 'GOLDBEES',   name: 'Gold BeES',          assetClass: 'Physical Gold Hedge',    color: '#B8860B', beta: 0.05,  divYield: 0.000, fbPrice: 102.61, fbPrev: 102.42 },
+  { id: 'SILVERBEES.NS', histProxy: null,            short: 'SilverBees', ticker: 'SILVERBEES', name: 'Silver BeES',        assetClass: 'Physical Silver',        color: '#8899A6', beta: 0.35,  divYield: 0.000, fbPrice: 145.79, fbPrev: 144.86 },
+  { id: 'GSEC10IETF.NS', histProxy: 'SETF10GILT.NS', short: 'GSec10Yr',   ticker: 'GSEC10IETF', name: '10-Yr G-Sec ETF',    assetClass: 'Sovereign Bonds',        color: '#B83280', beta: -0.05, divYield: 0.068, fbPrice: 260.93, fbPrev: 261.99 },
+  { id: 'LIQUIDBEES.NS', histProxy: null,            short: 'LiquidBees', ticker: 'LIQUIDBEES', name: 'Liquid BeES',        assetClass: 'Overnight Money Market', color: '#5B6B82', beta: 0.00,  divYield: 0.064, fbPrice: 999.99, fbPrev: 999.99 },
+  { id: 'ITBEES.NS',     histProxy: null,            short: 'ITBees',     ticker: 'ITBEES',     name: 'Nifty IT BeES',      assetClass: 'Indian IT Sector',       color: '#2563EB', beta: 0.95,  divYield: 0.015, fbPrice: 37.10,  fbPrev: 37.94 },
+  { id: 'PHARMABEES.NS', histProxy: null,            short: 'PharmaBees', ticker: 'PHARMABEES', name: 'Pharma BeES',        assetClass: 'Healthcare & Pharma',    color: '#059669', beta: 0.65,  divYield: 0.007, fbPrice: 30.38,  fbPrev: 29.87 },
+];
+
+async function fetchYahooSeries(symbol, rangeOrStart = 'max') {
+  let url;
+  if (rangeOrStart === '2019') {
+    const period1 = 1546300800; // 2019-01-01 UTC
+    const period2 = Math.floor(Date.now() / 1000) + 86400;
+    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&period1=${period1}&period2=${period2}`;
+  } else {
+    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=${rangeOrStart}`;
+  }
+  const resp = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+    signal: AbortSignal.timeout(6500),
+  });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const data = await resp.json();
+  const resObj = data.chart?.result?.[0];
+  const timestamps = resObj?.timestamp || [];
+  const rawCloses = resObj?.indicators?.quote?.[0]?.close || [];
+  const adjCloses = resObj?.indicators?.adjclose?.[0]?.adjclose || rawCloses;
+  const closes = adjCloses.length === timestamps.length ? adjCloses : rawCloses;
+  const metaPrice = resObj?.meta?.regularMarketPrice;
+
+  const points = [];
+  for (let i = 0; i < timestamps.length; i++) {
+    const c = closes[i];
+    if (c != null && Number.isFinite(c) && c > 0) {
+      const dt = new Date(timestamps[i] * 1000).toISOString().split('T')[0];
+      points.push({ date: dt, close: c });
+    }
+  }
+  // Deduplicate same-day points keeping last
+  const byDate = new Map();
+  for (const p of points) byDate.set(p.date, p.close);
+  const dedup = Array.from(byDate.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, close]) => ({ date, close }));
+
+  return {
+    points: dedup,
+    livePrice: metaPrice && metaPrice > 0 ? metaPrice : (dedup.length ? dedup[dedup.length - 1].close : null),
+  };
+}
+
+/** Clean corporate-action / split discontinuities (|daily ret| > 15%) per ticker series */
+function cleanSplitArtifacts(points, threshold = 0.15) {
+  if (points.length < 3) return points;
+  const arr = points.map(p => ({ ...p }));
+  const badIndices = new Set();
+  for (let i = 1; i < arr.length; i++) {
+    const ret = Math.abs((arr[i].close - arr[i - 1].close) / arr[i - 1].close);
+    if (ret > threshold) {
+      badIndices.add(i - 1);
+      badIndices.add(i);
+    }
+  }
+  if (badIndices.size === 0) return arr;
+
+  // Linearly interpolate over flagged jump pairs
+  for (const idx of badIndices) arr[idx].close = null;
+  for (let i = 0; i < arr.length; i++) {
+    if (arr[i].close != null) continue;
+    let prev = i - 1;
+    while (prev >= 0 && arr[prev].close == null) prev--;
+    let next = i + 1;
+    while (next < arr.length && arr[next].close == null) next++;
+    if (prev >= 0 && next < arr.length) {
+      const frac = (i - prev) / (next - prev);
+      arr[i].close = arr[prev].close + frac * (arr[next].close - arr[prev].close);
+    } else if (prev >= 0) {
+      arr[i].close = arr[prev].close;
+    } else if (next < arr.length) {
+      arr[i].close = arr[next].close;
+    }
+  }
+  return arr.filter(p => p.close != null && p.close > 0);
+}
+
+function seriesToDailyMap(points) {
+  const m = new Map();
+  for (let i = 1; i < points.length; i++) {
+    const r = (points[i].close - points[i - 1].close) / points[i - 1].close;
+    if (Number.isFinite(r)) m.set(points[i].date, r);
+  }
+  return m;
+}
+
+/** Exact projection onto capped simplex { w : sum(w) = 1, 0 <= w_i <= cap } */
+export function projectCappedSimplex(v, cap = MAX_WEIGHT) {
+  const n = v.length;
+  let lo = Math.min(...v) - cap;
+  let hi = Math.max(...v);
+  for (let iter = 0; iter < 55; iter++) {
+    const mid = 0.5 * (lo + hi);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      sum += Math.max(0, Math.min(cap, v[i] - mid));
+    }
+    if (sum > 1.0) lo = mid;
+    else hi = mid;
+  }
+  const lambda = 0.5 * (lo + hi);
+  const w = v.map(x => Math.max(0, Math.min(cap, x - lambda)));
+  const s = w.reduce((a, b) => a + b, 0) || 1;
+  return w.map(x => (x < 1e-5 ? 0 : x / s)).map((x, _, arr) => x / arr.reduce((a, b) => a + b, 0));
+}
+
+function dot(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+function matVec(M, v) {
+  return M.map(row => dot(row, v));
+}
+
+function cleanWeights(w) {
+  const c = w.map(x => (x < 1e-4 ? 0 : x));
+  const s = c.reduce((a, b) => a + b, 0) || 1;
+  return c.map(x => x / s);
+}
+
+/** Projected Gradient Ascent/Descent with multi-start over capped simplex */
+export function optimizePortfoliosJS(mu, Sigma, rf = RISK_FREE_RATE, cap = MAX_WEIGHT) {
+  const n = mu.length;
+  const portRet = w => dot(w, mu);
+  const portVar = w => Math.max(1e-12, dot(w, matVec(Sigma, w)));
+  const portVol = w => Math.sqrt(portVar(w));
+  const portSharpe = w => (portRet(w) - rf) / portVol(w);
+
+  function solve(objFn, gradFn, seeds) {
+    let bestW = seeds[0];
+    let bestVal = objFn(bestW);
+
+    for (const seed of seeds) {
+      let w = projectCappedSimplex(seed, cap);
+      let curVal = objFn(w);
+      let step = 0.25;
+      for (let it = 0; it < 350; it++) {
+        const g = gradFn(w);
+        let improved = false;
+        let alpha = step;
+        for (let ls = 0; ls < 12; ls++) {
+          const cand = projectCappedSimplex(w.map((wi, i) => wi - alpha * g[i]), cap);
+          const val = objFn(cand);
+          if (val < curVal - 1e-11) {
+            w = cand;
+            curVal = val;
+            step = Math.min(1.0, alpha * 1.4);
+            improved = true;
+            break;
+          }
+          alpha *= 0.5;
+        }
+        if (!improved) {
+          step *= 0.5;
+          if (step < 1e-7) break;
+        }
+      }
+      if (curVal < bestVal) {
+        bestVal = curVal;
+        bestW = w;
+      }
+    }
+    return cleanWeights(bestW);
+  }
+
+  const wEq = Array(n).fill(1 / n);
+  const assetSharpeOrder = mu.map((m, i) => ({ s: (m - rf) / Math.sqrt(Sigma[i][i] || 1e-6), i }))
+    .sort((a, b) => b.s - a.s);
+  const wTopSeed = Array(n).fill(0);
+  wTopSeed[assetSharpeOrder[0].i] = 0.45;
+  wTopSeed[assetSharpeOrder[1].i] = 0.45;
+  wTopSeed[assetSharpeOrder[2].i] = 0.10;
+
+  const lowVolOrder = Sigma.map((row, i) => ({ v: row[i], i })).sort((a, b) => a.v - b.v);
+  const wLowVolSeed = Array(n).fill(0);
+  wLowVolSeed[lowVolOrder[0].i] = 0.45;
+  wLowVolSeed[lowVolOrder[1].i] = 0.45;
+  wLowVolSeed[lowVolOrder[2].i] = 0.10;
+
+  const wSharpe = solve(
+    w => -portSharpe(w),
+    w => {
+      const sv = matVec(Sigma, w);
+      const varW = Math.max(1e-12, dot(w, sv));
+      const volW = Math.sqrt(varW);
+      const exRet = dot(w, mu) - rf;
+      // grad of -(r - rf)/v = -(mu*v - exRet*(Sigma w)/v) / varW
+      return mu.map((m, i) => -(m * volW - exRet * (sv[i] / volW)) / varW);
+    },
+    [wEq, wTopSeed]
+  );
+
+  const wMinVol = solve(
+    w => portVar(w),
+    w => matVec(Sigma, w).map(x => 2 * x),
+    [wEq, wLowVolSeed]
+  );
+
+  return { wSharpe, wMinVol, wEqual: wEq };
+}
+
+function mulberry32(a) {
+  return function () {
+    let t = (a += 0x6D2B79F5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Compute full live Hybrid MPT Model across all 11 NSE ETFs.
+ */
+export async function computeLiveHybridModel() {
+  // Fetch all 11 primary tickers + historical proxies concurrently
+  const fetchJobs = UNIVERSE.map(async (u) => {
+    let primaryRes = null;
+    try {
+      primaryRes = await fetchYahooSeries(u.id, '2019');
+    } catch (_) {}
+
+    let histPoints = primaryRes?.points || [];
+    const livePrice = primaryRes?.livePrice || u.fbPrice;
+
+    if (histPoints.length < 60 && u.histProxy) {
+      try {
+        const proxyRes = await fetchYahooSeries(u.histProxy, '2019');
+        if (proxyRes.points.length >= 60) {
+          histPoints = proxyRes.points;
+        }
+      } catch (_) {}
+    }
+
+    if (histPoints.length < 2) {
+      throw new Error(`Insufficient history for ${u.id}`);
+    }
+
+    const cleaned = cleanSplitArtifacts(histPoints);
+    return { meta: u, points: cleaned, livePrice };
+  });
+
+  const resolved = await Promise.all(fetchJobs);
+  const n = resolved.length;
+  const tickers = resolved.map(r => r.meta.short);
+  const colors = resolved.map(r => r.meta.color);
+  const livePrices = {};
+  resolved.forEach(r => {
+    livePrices[r.meta.short] = Number(r.livePrice.toFixed(2));
+    livePrices[r.meta.ticker] = Number(r.livePrice.toFixed(2));
+    livePrices[r.meta.id] = Number(r.livePrice.toFixed(2));
+  });
+
+  // Daily return maps per asset
+  const dailyMaps = resolved.map(r => seriesToDailyMap(r.points));
+  const dateSet = new Set();
+  dailyMaps.forEach(m => { for (const d of m.keys()) dateSet.add(d); });
+  const allDates = Array.from(dateSet).sort();
+
+  const alphaRet = 1 - Math.pow(0.5, 1 / EWMA_HALFLIFE_RET);
+  const alphaCov = 1 - Math.pow(0.5, 1 / EWMA_HALFLIFE_COV);
+
+  const muLT = Array(n).fill(0);
+  const muEW = Array(n).fill(0);
+  const muHybrid = Array(n).fill(0);
+
+  for (let i = 0; i < n; i++) {
+    const vals = Array.from(dailyMaps[i].values());
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    muLT[i] = mean * TRADING_DAYS;
+
+    const decay = 1 - alphaRet;
+    let num = 0, den = 0;
+    for (let k = 0; k < vals.length; k++) {
+      num = vals[k] + decay * num;
+      den = 1 + decay * den;
+    }
+    muEW[i] = (num / (den || 1)) * TRADING_DAYS;
+    muHybrid[i] = (1 - HYBRID_ALPHA) * muLT[i] + HYBRID_ALPHA * muEW[i];
+  }
+
+  // Pairwise covariance (LT + Shrinkage) & EWMA covariance + Correlation
+  const covLT = Array.from({ length: n }, () => Array(n).fill(0));
+  const covEW = Array.from({ length: n }, () => Array(n).fill(0));
+  const corrMatrix = Array.from({ length: n }, () => Array(n).fill(0));
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i; j < n; j++) {
+      const xi = [];
+      const xj = [];
+      for (const d of allDates) {
+        const vi = dailyMaps[i].get(d);
+        const vj = dailyMaps[j].get(d);
+        if (vi !== undefined && vj !== undefined) {
+          xi.push(vi);
+          xj.push(vj);
+        }
+      }
+      if (xi.length < 30) {
+        covLT[i][j] = covLT[j][i] = 0;
+        covEW[i][j] = covEW[j][i] = 0;
+        corrMatrix[i][j] = corrMatrix[j][i] = i === j ? 1 : 0;
+        continue;
+      }
+
+      const mi = xi.reduce((a, b) => a + b, 0) / xi.length;
+      const mj = xj.reduce((a, b) => a + b, 0) / xj.length;
+      let sxx = 0, syy = 0, sxy = 0;
+      for (let k = 0; k < xi.length; k++) {
+        const dx = xi[k] - mi;
+        const dy = xj[k] - mj;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      const denom = xi.length - 1;
+      const cLT = (sxy / denom) * TRADING_DAYS;
+      const corrVal = i === j ? 1.0 : sxy / (Math.sqrt(sxx * syy) || 1e-12);
+      corrMatrix[i][j] = corrMatrix[j][i] = Number(corrVal.toFixed(2));
+      covLT[i][j] = covLT[j][i] = cLT;
+
+      // EWMA pairwise covariance with zero-centered recent anchor
+      let ewMeanI = xi[0], ewMeanJ = xj[0], ewCov = 0;
+      for (let k = 1; k < xi.length; k++) {
+        ewMeanI = alphaCov * xi[k] + (1 - alphaCov) * ewMeanI;
+        ewMeanJ = alphaCov * xj[k] + (1 - alphaCov) * ewMeanJ;
+        ewCov = alphaCov * ((xi[k] - ewMeanI) * (xj[k] - ewMeanJ)) + (1 - alphaCov) * ewCov;
+      }
+      covEW[i][j] = covEW[j][i] = ewCov * TRADING_DAYS;
+    }
+  }
+
+  // Blend LT shrunk + EWMA covariance + ridge
+  const Sigma = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => {
+      const ltShrunk = i === j ? covLT[i][j] : (1 - SHRINK_DELTA) * covLT[i][j];
+      const blended = (1 - HYBRID_ALPHA) * ltShrunk + HYBRID_ALPHA * covEW[i][j];
+      return i === j ? Math.max(1e-6, blended) : blended;
+    })
+  );
+
+  const { wSharpe, wMinVol, wEqual } = optimizePortfoliosJS(muHybrid, Sigma, RISK_FREE_RATE, MAX_WEIGHT);
+
+  // Portfolio daily time series back to start (active-weight normalization across listed ETFs)
+  function portfolioSeries(w) {
+    const portDaily = [];
+    let cum = 100;
+    let peak = 100;
+    const growth = [];
+    const dd = [];
+    for (const d of allDates) {
+      let activeSum = 0;
+      let weightedRet = 0;
+      for (let i = 0; i < n; i++) {
+        const r = dailyMaps[i].get(d);
+        if (r !== undefined && w[i] > 0) {
+          activeSum += w[i];
+          weightedRet += w[i] * r;
+        }
+      }
+      const dr = activeSum > 0 ? weightedRet / activeSum : 0;
+      portDaily.push(dr);
+      cum *= (1 + dr);
+      if (cum > peak) peak = cum;
+      growth.push(Number(cum.toFixed(4)));
+      dd.push(Number((((cum - peak) / peak) * 100).toFixed(4)));
+    }
+    return { portDaily, growth, dd };
+  }
+
+  const sSh = portfolioSeries(wSharpe);
+  const sMv = portfolioSeries(wMinVol);
+  const sEq = portfolioSeries(wEqual);
+
+  function computePortMetrics(w, sObj) {
+    const r = dot(w, muHybrid);
+    const v = Math.sqrt(Math.max(1e-12, dot(w, matVec(Sigma, w))));
+    const sharpe = (r - RISK_FREE_RATE) / v;
+
+    const downs = sObj.portDaily.filter(x => x < 0);
+    const meanDown = downs.reduce((a, b) => a + b, 0) / (downs.length || 1);
+    const downVar = downs.reduce((a, b) => a + (b - meanDown) ** 2, 0) / Math.max(1, downs.length - 1);
+    const downVol = Math.sqrt(downVar) * Math.sqrt(TRADING_DAYS) || 1e-6;
+    const sortino = (r - RISK_FREE_RATE) / downVol;
+
+    const mddPct = Math.min(...sObj.dd);
+    const calmar = Math.abs(mddPct) > 1e-6 ? r / (Math.abs(mddPct) / 100) : 0;
+
+    const sorted = [...sObj.portDaily].sort((a, b) => a - b);
+    const idx5 = Math.max(0, Math.floor(sorted.length * 0.05));
+    const var95 = sorted[idx5];
+    const tail = sorted.slice(0, idx5 + 1);
+    const cvar95 = tail.reduce((a, b) => a + b, 0) / (tail.length || 1);
+
+    return {
+      return: Number((r * 100).toFixed(2)),
+      vol: Number((v * 100).toFixed(2)),
+      sharpe: Number(sharpe.toFixed(4)),
+      sortino: Number(sortino.toFixed(4)),
+      max_dd: Number(mddPct.toFixed(2)),
+      calmar: Number(calmar.toFixed(4)),
+      var_95: Number((var95 * 100).toFixed(2)),
+      cvar_95: Number((cvar95 * 100).toFixed(2)),
+    };
+  }
+
+  // Downsample time series nicely for chart rendering (~240 points)
+  const stride = Math.max(1, Math.floor(allDates.length / 240));
+  const chartIndices = [];
+  for (let i = 0; i < allDates.length; i += stride) chartIndices.push(i);
+  if (chartIndices[chartIndices.length - 1] !== allDates.length - 1) chartIndices.push(allDates.length - 1);
+
+  const chartDates = chartIndices.map(i => allDates[i]);
+  const chartGrowth = {
+    maxsharpe: chartIndices.map(i => sSh.growth[i]),
+    minvol: chartIndices.map(i => sMv.growth[i]),
+    equal: chartIndices.map(i => sEq.growth[i]),
+  };
+  for (let assetIdx = 0; assetIdx < n; assetIdx++) {
+    let c = 100;
+    const fullG = allDates.map(d => {
+      const r = dailyMaps[assetIdx].get(d);
+      if (r !== undefined) c *= (1 + r);
+      return Number(c.toFixed(4));
+    });
+    chartGrowth[tickers[assetIdx]] = chartIndices.map(i => fullG[i]);
+  }
+  const chartDD = {
+    maxsharpe: chartIndices.map(i => sSh.dd[i]),
+    minvol: chartIndices.map(i => sMv.dd[i]),
+    equal: chartIndices.map(i => sEq.dd[i]),
+  };
+
+  // Monte Carlo (2,000 capped-simplex portfolios in < 8ms)
+  const rng = mulberry32(42);
+  const mcVols = [];
+  const mcRets = [];
+  const mcSharpes = [];
+  for (let k = 0; k < 2000; k++) {
+    // Exponential variates -> Dirichlet(1)
+    const raw = Array.from({ length: n }, () => -Math.log(Math.max(1e-12, rng())));
+    const sum = raw.reduce((a, b) => a + b, 0);
+    let w = raw.map(x => x / sum);
+    for (let it = 0; it < 10; it++) {
+      w = w.map(x => Math.min(MAX_WEIGHT, Math.max(0, x)));
+      const s = w.reduce((a, b) => a + b, 0) || 1;
+      w = w.map(x => x / s);
+      if (Math.max(...w) <= MAX_WEIGHT + 1e-6) break;
+    }
+    const r = dot(w, muHybrid);
+    const v = Math.sqrt(Math.max(1e-12, dot(w, matVec(Sigma, w))));
+    const sr = (r - RISK_FREE_RATE) / v;
+    mcVols.push(Number((v * 100).toFixed(2)));
+    mcRets.push(Number((r * 100).toFixed(2)));
+    mcSharpes.push(Number(sr.toFixed(4)));
+  }
+
+  // Individual ETF Stats
+  const asset_stats = resolved.map((r, i) => {
+    const drs = Array.from(dailyMaps[i].values());
+    const px = r.points.map(p => p.close);
+    let peak = px[0], mdd = 0;
+    for (const p of px) {
+      if (p > peak) peak = p;
+      const dd = (p - peak) / peak;
+      if (dd < mdd) mdd = dd;
+    }
+    const annRet = muHybrid[i];
+    const annVol = Math.sqrt(Sigma[i][i]);
+    return {
+      id: r.meta.id,
+      ticker: r.meta.ticker,
+      short: r.meta.short,
+      name: `${r.meta.name} (${r.meta.ticker})`,
+      assetClass: r.meta.assetClass,
+      color: r.meta.color,
+      ltp: Number(r.livePrice.toFixed(2)),
+      beta: r.meta.beta,
+      divYield: r.meta.divYield,
+      ann_return: Number((annRet * 100).toFixed(2)),
+      lt_return: Number((muLT[i] * 100).toFixed(2)),
+      ewma_return: Number((muEW[i] * 100).toFixed(2)),
+      ann_vol: Number((annVol * 100).toFixed(2)),
+      sharpe: Number(((annRet - RISK_FREE_RATE) / (annVol || 1e-6)).toFixed(2)),
+      max_dd: Number((mdd * 100).toFixed(2)),
+      total_return: Number((((px[px.length - 1] / px[0]) - 1) * 100).toFixed(2)),
+      best_day: Number((Math.max(...drs) * 100).toFixed(2)),
+      worst_day: Number((Math.min(...drs) * 100).toFixed(2)),
+    };
+  });
+
+  const fmtWeightMap = w => Object.fromEntries(tickers.map((t, i) => [t, Number((w[i] * 100).toFixed(2))]));
+
+  return {
+    generated_at: new Date().toISOString(),
+    model: 'hybrid_ewma_shrinkage',
+    hybrid_config: {
+      alpha: HYBRID_ALPHA,
+      ewma_halflife_ret: EWMA_HALFLIFE_RET,
+      ewma_halflife_cov: EWMA_HALFLIFE_COV,
+      shrink_delta: SHRINK_DELTA,
+      max_weight: MAX_WEIGHT,
+    },
+    meta: {
+      start: allDates[0],
+      end: allDates[allDates.length - 1],
+      n_days: allDates.length,
+      rf: Number((RISK_FREE_RATE * 100).toFixed(2)),
+    },
+    tickers,
+    colors,
+    livePrices,
+    portfolios: {
+      maxsharpe: { name: 'Max Sharpe', color: '#0C2340', weights: fmtWeightMap(wSharpe), metrics: computePortMetrics(wSharpe, sSh) },
+      minvol:    { name: 'Min Volatility', color: '#00665E', weights: fmtWeightMap(wMinVol), metrics: computePortMetrics(wMinVol, sMv) },
+      equal:     { name: 'Equal Weight', color: '#990F3D', weights: fmtWeightMap(wEqual), metrics: computePortMetrics(wEqual, sEq) },
+    },
+    asset_stats,
+    dates: chartDates,
+    growth: chartGrowth,
+    drawdown: chartDD,
+    monte_carlo: { vols: mcVols, returns: mcRets, sharpes: mcSharpes },
+    series: {
+      dates: chartDates,
+      growth: { maxsharpe: chartGrowth.maxsharpe, minvol: chartGrowth.minvol, equal: chartGrowth.equal },
+      drawdown: chartDD,
+    },
+    correlation: { labels: tickers, assets: tickers, matrix: corrMatrix },
+  };
+}

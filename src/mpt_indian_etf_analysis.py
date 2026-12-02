@@ -28,6 +28,7 @@ from mpt_core import (
     download_and_clean, download_benchmark,
     compute_returns, optimize_portfolios, run_monte_carlo,
     compute_asset_stats, portfolio_metrics, portfolio_drawdown,
+    portfolio_daily_series,
     port_return, port_vol, port_sharpe,
     max_drawdown,
 )
@@ -127,11 +128,10 @@ mc_sr  = mc['sharpes']
 # ─────────────────────────────────────────────────────────────────────────────
 # STEP 7: CUMULATIVE GROWTH
 # ─────────────────────────────────────────────────────────────────────────────
-cum_growth = (1 + daily_returns).cumprod() * 100   # ₹100 invested per ETF
+cum_growth = (1 + daily_returns.fillna(0.0)).cumprod() * 100   # ₹100 invested per ETF
 
 # Portfolio cumulative growth
-port_cum = (1 + daily_returns[available_tickers]
-            .dot(pd.Series(w_sharpe, index=available_tickers))).cumprod() * 100
+port_cum = (1 + portfolio_daily_series(w_sharpe, daily_returns, available_tickers)).cumprod() * 100
 
 # Nifty 50 benchmark growth (aligned to our date range)
 bm_growth = None

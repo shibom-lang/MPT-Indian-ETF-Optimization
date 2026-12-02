@@ -24,8 +24,9 @@ class handler(BaseHTTPRequestHandler):
                 period = '1mo'
 
             tickers = [
-                'NIFTYBEES.NS', 'JUNIORBEES.NS', 'BANKBEES.NS', 'MID150BEES.NS', 
-                'MON100.NS', 'GOLDBEES.NS', 'SILVERBEES.NS', 'SETF10GILT.NS', 'LIQUIDBEES.NS'
+                'NIFTYBEES.NS', 'JUNIORBEES.NS', 'BANKBEES.NS', 'MID150BEES.NS',
+                'MON100.NS', 'GOLDBEES.NS', 'SILVERBEES.NS', 'SETF10GILT.NS', 'LIQUIDBEES.NS',
+                'ITBEES.NS', 'PHARMABEES.NS'
             ]
             names = {
                 'NIFTYBEES.NS':  'Nifty 50 BeES',
@@ -37,6 +38,8 @@ class handler(BaseHTTPRequestHandler):
                 'SILVERBEES.NS': 'Silver BeES',
                 'SETF10GILT.NS': '10-Yr G-Sec ETF',
                 'LIQUIDBEES.NS': 'Liquid BeES',
+                'ITBEES.NS':     'Nifty IT BeES',
+                'PHARMABEES.NS': 'Pharma BeES',
             }
             colors = {
                 'NIFTYBEES.NS':  '#0C2340',
@@ -48,6 +51,8 @@ class handler(BaseHTTPRequestHandler):
                 'SILVERBEES.NS': '#8899A6',
                 'SETF10GILT.NS': '#B83280',
                 'LIQUIDBEES.NS': '#5B6B82',
+                'ITBEES.NS':     '#2563EB',
+                'PHARMABEES.NS': '#059669',
             }
 
             raw = yf.download(

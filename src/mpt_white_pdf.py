@@ -81,14 +81,14 @@ available    = list(prices.columns)
 print(f"✅  {n_days} trading days  |  {actual_start} → {actual_end}")
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 2. RETURNS & STATS
+# 2. HYBRID RETURNS & STATS (65% Structural Anchor + 35% EWMA)
 # ─────────────────────────────────────────────────────────────────────────────
-daily   = prices.pct_change().dropna()
-mu_s    = daily.mean() * TRADING_DAYS       # Series
-cov_s   = daily.cov()  * TRADING_DAYS       # DataFrame
-corr_s  = daily.corr()
-mu      = mu_s.values
-Sigma   = cov_s.values
+import sys as _sys
+_sys.path.insert(0, str(PROJECT_ROOT))
+from mpt_core import compute_returns as _core_compute_returns
+daily, mu, Sigma, corr_s = _core_compute_returns(prices, method='hybrid')
+mu_s    = pd.Series(mu, index=available)
+cov_s   = pd.DataFrame(Sigma, index=available, columns=available)
 n       = len(available)
 snames  = [SHORT[t] for t in available]
 

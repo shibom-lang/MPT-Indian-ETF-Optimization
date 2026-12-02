@@ -4,70 +4,87 @@
    execution schedule, collapsible quant telemetry, and reports.
    ───────────────────────────────────────────────────────── */
 
-// ─── PORTFOLIO SPECIFICATIONS & TELEMETRY ──────────────────
+// ─── UNIVERSE METADATA & HYBRID PORTFOLIO BASELINE ────────
+const ASSET_META = {
+    NiftyBees:  { ticker: 'NIFTYBEES.NS',  color: '#0C2340' },
+    JuniorBees: { ticker: 'JUNIORBEES.NS', color: '#990F3D' },
+    BankBees:   { ticker: 'BANKBEES.NS',   color: '#D97706' },
+    Mid150Bees: { ticker: 'MID150BEES.NS', color: '#00665E' },
+    Nasdaq100:  { ticker: 'MON100.NS',     color: '#4A3E72' },
+    GoldBees:   { ticker: 'GOLDBEES.NS',   color: '#B8860B' },
+    SilverBees: { ticker: 'SILVERBEES.NS', color: '#8899A6' },
+    GSec10Yr:   { ticker: 'GSEC10IETF.NS', color: '#B83280' },
+    LiquidBees: { ticker: 'LIQUIDBEES.NS', color: '#5B6B82' },
+    ITBees:     { ticker: 'ITBEES.NS',     color: '#2563EB' },
+    PharmaBees: { ticker: 'PHARMABEES.NS', color: '#059669' },
+};
+
 const PORTFOLIOS = {
     maxsharpe: {
         title: 'Max Sharpe Portfolio',
-        returnRate: 0.1944,
-        vol: 0.1302,
-        sharpe: 0.9631,
-        drawdown: -0.0842,
-        cvar95: -0.0142,
-        solver: 'scipy.optimize.minimize (SLSQP)',
-        iterations: '24 iterations (ftol: 1e-09)',
-        shrinkage: 'Ledoit-Wolf Covariance Shrinkage (NSE 252d)',
+        returnRate: 0.2078,
+        vol: 0.1273,
+        sharpe: 1.0986,
+        sortino: 1.1950,
+        drawdown: -0.2865,
+        cvar95: -0.0216,
+        solver: 'Hybrid EWMA + Capped Simplex Optimizer',
+        iterations: 'Live 65% 7Y Anchor + 35% 126d EWMA',
+        shrinkage: 'Ledoit-Wolf Shrinkage (15%) + 63d EWMA Cov',
         stressCovid: '-24.20%',
         stressFed: '+8.10%',
         allocations: [
-            { name: 'GoldBees',     pct: 0.250, color: '#B8860B', ticker: 'GOLDBEES.NS' },
-            { name: 'Mid150Bees',   pct: 0.200, color: '#00665E', ticker: 'MID150BEES.NS' },
-            { name: 'Nasdaq100',    pct: 0.200, color: '#4A3E72', ticker: 'MON100.NS' },
-            { name: 'ITBees',       pct: 0.150, color: '#2563EB', ticker: 'ITBEES.NS' },
-            { name: 'JuniorBees',   pct: 0.100, color: '#990F3D', ticker: 'JUNIORBEES.NS' },
-            { name: 'NiftyBees',    pct: 0.100, color: '#0C2340', ticker: 'NIFTYBEES.NS' },
-            { name: 'PharmaBees',   pct: 0.000, color: '#059669', ticker: 'PHARMABEES.NS' },
-            { name: 'BankBees',     pct: 0.000, color: '#D97706', ticker: 'BANKBEES.NS' },
-            { name: 'SilverBees',   pct: 0.000, color: '#8899A6', ticker: 'SILVERBEES.NS' },
-            { name: 'GSec10Yr',     pct: 0.000, color: '#B83280', ticker: 'SETF10GILT.NS' },
-            { name: 'LiquidBees',   pct: 0.000, color: '#5B6B82', ticker: 'LIQUIDBEES.NS' },
+            { name: 'PharmaBees',   pct: 0.4500, color: '#059669', ticker: 'PHARMABEES.NS' },
+            { name: 'Nasdaq100',    pct: 0.3249, color: '#4A3E72', ticker: 'MON100.NS' },
+            { name: 'BankBees',     pct: 0.1128, color: '#D97706', ticker: 'BANKBEES.NS' },
+            { name: 'GoldBees',     pct: 0.0593, color: '#B8860B', ticker: 'GOLDBEES.NS' },
+            { name: 'ITBees',       pct: 0.0530, color: '#2563EB', ticker: 'ITBEES.NS' },
+            { name: 'NiftyBees',    pct: 0.0000, color: '#0C2340', ticker: 'NIFTYBEES.NS' },
+            { name: 'JuniorBees',   pct: 0.0000, color: '#990F3D', ticker: 'JUNIORBEES.NS' },
+            { name: 'Mid150Bees',   pct: 0.0000, color: '#00665E', ticker: 'MID150BEES.NS' },
+            { name: 'SilverBees',   pct: 0.0000, color: '#8899A6', ticker: 'SILVERBEES.NS' },
+            { name: 'GSec10Yr',     pct: 0.0000, color: '#B83280', ticker: 'GSEC10IETF.NS' },
+            { name: 'LiquidBees',   pct: 0.0000, color: '#5B6B82', ticker: 'LIQUIDBEES.NS' },
         ],
     },
     minvol: {
         title: 'Min Volatility Portfolio',
-        returnRate: 0.0821,
-        vol: 0.0520,
-        sharpe: 0.6512,
-        drawdown: -0.0172,
-        cvar95: -0.0040,
-        solver: 'scipy.optimize.minimize (SLSQP)',
-        iterations: '18 iterations (ftol: 1e-09)',
-        shrinkage: 'Ledoit-Wolf Covariance Shrinkage (NSE 252d)',
+        returnRate: 0.0509,
+        vol: 0.0353,
+        sharpe: -0.4848,
+        sortino: -0.7331,
+        drawdown: -0.0408,
+        cvar95: -0.0041,
+        solver: 'Hybrid EWMA + Capped Simplex Optimizer',
+        iterations: 'Live 65% 7Y Anchor + 35% 126d EWMA',
+        shrinkage: 'Ledoit-Wolf Shrinkage (15%) + 63d EWMA Cov',
         stressCovid: '-4.80%',
         stressFed: '+5.20%',
         allocations: [
-            { name: 'LiquidBees',   pct: 0.450, color: '#5B6B82', ticker: 'LIQUIDBEES.NS' },
-            { name: 'GSec10Yr',     pct: 0.300, color: '#B83280', ticker: 'SETF10GILT.NS' },
-            { name: 'GoldBees',     pct: 0.150, color: '#B8860B', ticker: 'GOLDBEES.NS' },
-            { name: 'NiftyBees',    pct: 0.100, color: '#0C2340', ticker: 'NIFTYBEES.NS' },
-            { name: 'Mid150Bees',   pct: 0.000, color: '#00665E', ticker: 'MID150BEES.NS' },
-            { name: 'Nasdaq100',    pct: 0.000, color: '#4A3E72', ticker: 'MON100.NS' },
-            { name: 'ITBees',       pct: 0.000, color: '#2563EB', ticker: 'ITBEES.NS' },
-            { name: 'PharmaBees',   pct: 0.000, color: '#059669', ticker: 'PHARMABEES.NS' },
-            { name: 'JuniorBees',   pct: 0.000, color: '#990F3D', ticker: 'JUNIORBEES.NS' },
-            { name: 'BankBees',     pct: 0.000, color: '#D97706', ticker: 'BANKBEES.NS' },
-            { name: 'SilverBees',   pct: 0.000, color: '#8899A6', ticker: 'SILVERBEES.NS' },
+            { name: 'LiquidBees',   pct: 0.4500, color: '#5B6B82', ticker: 'LIQUIDBEES.NS' },
+            { name: 'GSec10Yr',     pct: 0.3694, color: '#B83280', ticker: 'GSEC10IETF.NS' },
+            { name: 'PharmaBees',   pct: 0.0661, color: '#059669', ticker: 'PHARMABEES.NS' },
+            { name: 'GoldBees',     pct: 0.0456, color: '#B8860B', ticker: 'GOLDBEES.NS' },
+            { name: 'NiftyBees',    pct: 0.0300, color: '#0C2340', ticker: 'NIFTYBEES.NS' },
+            { name: 'ITBees',       pct: 0.0179, color: '#2563EB', ticker: 'ITBEES.NS' },
+            { name: 'Nasdaq100',    pct: 0.0126, color: '#4A3E72', ticker: 'MON100.NS' },
+            { name: 'BankBees',     pct: 0.0069, color: '#D97706', ticker: 'BANKBEES.NS' },
+            { name: 'JuniorBees',   pct: 0.0015, color: '#990F3D', ticker: 'JUNIORBEES.NS' },
+            { name: 'Mid150Bees',   pct: 0.0000, color: '#00665E', ticker: 'MID150BEES.NS' },
+            { name: 'SilverBees',   pct: 0.0000, color: '#8899A6', ticker: 'SILVERBEES.NS' },
         ],
     },
     equal: {
         title: 'Equal Weight Portfolio',
-        returnRate: 0.1420,
-        vol: 0.1150,
-        sharpe: 0.7300,
-        drawdown: -0.0726,
-        cvar95: -0.0147,
+        returnRate: 0.1170,
+        vol: 0.1019,
+        sharpe: 0.4806,
+        sortino: 0.5137,
+        drawdown: -0.2519,
+        cvar95: -0.0170,
         solver: 'Naive 1/N Benchmark Allocation',
         iterations: 'Exact 9.09% 11-Asset Partition',
-        shrinkage: 'Historical 7-Year Covariance',
+        shrinkage: 'Hybrid 7-Year Covariance',
         stressCovid: '-18.60%',
         stressFed: '+2.40%',
         allocations: [
@@ -80,7 +97,7 @@ const PORTFOLIOS = {
             { name: 'PharmaBees',   pct: 0.091, color: '#059669', ticker: 'PHARMABEES.NS' },
             { name: 'GoldBees',     pct: 0.091, color: '#B8860B', ticker: 'GOLDBEES.NS' },
             { name: 'SilverBees',   pct: 0.091, color: '#8899A6', ticker: 'SILVERBEES.NS' },
-            { name: 'GSec10Yr',     pct: 0.091, color: '#B83280', ticker: 'SETF10GILT.NS' },
+            { name: 'GSec10Yr',     pct: 0.091, color: '#B83280', ticker: 'GSEC10IETF.NS' },
             { name: 'LiquidBees',   pct: 0.090, color: '#5B6B82', ticker: 'LIQUIDBEES.NS' },
         ],
     },
@@ -88,17 +105,17 @@ const PORTFOLIOS = {
 
 // ─── LIVE & REFERENCE LTP PRICES (NSE) ────────────────────
 const ETF_PRICES = {
-    'GoldBees': 108.26,
-    'Mid150Bees': 23.50,
-    'Nasdaq100': 295.87,
-    'JuniorBees': 776.00,
-    'NiftyBees': 287.00,
-    'BankBees': 640.20,
-    'SilverBees': 155.94,
-    'GSec10Yr': 104.80,
-    'LiquidBees': 1000.00,
-    'ITBees': 34.80,
-    'PharmaBees': 29.10
+    'GoldBees': 102.61,
+    'Mid150Bees': 238.36,
+    'Nasdaq100': 303.31,
+    'JuniorBees': 799.55,
+    'NiftyBees': 296.51,
+    'BankBees': 666.79,
+    'SilverBees': 145.79,
+    'GSec10Yr': 260.93,
+    'LiquidBees': 999.99,
+    'ITBees': 37.10,
+    'PharmaBees': 30.38
 };
 
 let currentTab = 'maxsharpe';
@@ -212,9 +229,9 @@ function renderCalculator(keys = [currentTab]) {
             mountProjections(key);
             mountedTabs.add(key);
         }
-        patchExecutionSchedule(key, amount);
-        patchBars(key, amount);
-        patchProjections(key, amount);
+        const execSummary = patchExecutionSchedule(key, amount);
+        patchBars(key, amount, execSummary);
+        patchProjections(key, amount, execSummary);
     });
 }
 
@@ -228,7 +245,7 @@ function renderKpiCards(key) {
             <div class="kpi-card">
                 <div class="kpi-label">Expected Return</div>
                 <div class="kpi-val text-green">${(p.returnRate * 100).toFixed(2)}%</div>
-                <div class="kpi-sub">CAGR (7-Yr MPT Model)</div>
+                <div class="kpi-sub">Hybrid CAGR (65% LT + 35% EWMA)</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Annual Volatility</div>
@@ -414,12 +431,13 @@ function mountExecutionSchedule(key) {
                     </button>
                     <span id="copy-toast-${key}" class="copy-toast" role="status" aria-live="polite">✓ Basket copied! Ready to paste into Zerodha Kite / Groww</span>
                 </div>
+                <div class="exec-notice" data-exec-notice="${key}" style="display:none;"></div>
             </div>
 
-            <!-- Collapsible SLSQP Quant Solver Telemetry Drawer -->
+            <!-- Collapsible Hybrid Quant Solver Telemetry Drawer -->
             <div class="quant-drawer">
                 <div class="quant-drawer-head" onclick="toggleQuantDrawer('${key}')">
-                    <span>Quantitative Solver Telemetry &amp; Tail Risk (SLSQP)</span>
+                    <span>Quantitative Solver Telemetry &amp; Tail Risk (Hybrid)</span>
                     <span id="quant-drawer-toggle-${key}" style="color: var(--ft-navy); font-family: 'JetBrains Mono', monospace;">▼ EXPAND QUANT TELEMETRY</span>
                 </div>
                 <div class="quant-drawer-body" id="quant-drawer-body-${key}">
@@ -460,9 +478,13 @@ function mountExecutionSchedule(key) {
 function patchExecutionSchedule(key, capital) {
     const p = PORTFOLIOS[key];
     const container = document.getElementById(`execution-schedule-${key}`);
-    if (!container) return;
-
+    const executedByShort = {};
     let totalInvested = 0;
+    let minSingleCost = Infinity;
+    let minSingleName = '';
+    let minBasketCost = 0;
+    const unexecutedNames = [];
+
     const nonZero = p.allocations.filter(a => a.pct > 0);
 
     nonZero.forEach((asset, idx) => {
@@ -473,6 +495,19 @@ function patchExecutionSchedule(key, capital) {
         const actualValue = units * ltp;
         const diff = actualValue - targetRupees;
         totalInvested += actualValue;
+        executedByShort[asset.name] = actualValue;
+
+        const requiredForOne = ltp / asset.pct;
+        if (requiredForOne < minSingleCost) {
+            minSingleCost = requiredForOne;
+            minSingleName = `${asset.name} (₹${ltp.toFixed(2)} @ ${(asset.pct * 100).toFixed(1)}%)`;
+        }
+        if (requiredForOne > minBasketCost) {
+            minBasketCost = requiredForOne;
+        }
+        if (units === 0) unexecutedNames.push(asset.name);
+
+        if (!container) return;
 
         const diffCls = diff >= 0 ? 'text-green' : 'text-muted';
         const diffSign = diff >= 0 ? '+' : '';
@@ -502,20 +537,41 @@ function patchExecutionSchedule(key, capital) {
         }
     });
 
-    const cashRemainder = capital - totalInvested;
-    const trackingDrift = Math.abs((totalInvested - capital) / capital * 100).toFixed(2);
-    const efficiency = ((totalInvested / capital) * 100).toFixed(2);
+    const cashRemainder = Math.max(0, capital - totalInvested);
+    const trackingDrift = capital > 0 ? Math.abs((totalInvested - capital) / capital * 100).toFixed(2) : '0.00';
+    const efficiency = capital > 0 ? ((totalInvested / capital) * 100).toFixed(2) : '0.00';
 
-    const setSummary = (slot, txt) => {
-        const el = container.querySelector(`[data-summary="${key}-${slot}"]`);
-        if (el) el.textContent = txt;
-    };
-    setSummary('invested', fmtCurrencyExact(totalInvested));
-    setSummary('drift', `Drift: ${trackingDrift}%`);
-    setSummary('capital', fmtCurrencyExact(capital));
-    setSummary('card-invested', fmtCurrencyExact(totalInvested));
-    setSummary('cash', fmtCurrencyExact(cashRemainder));
-    setSummary('eff', `${efficiency}%`);
+    if (container) {
+        const setSummary = (slot, txt) => {
+            const el = container.querySelector(`[data-summary="${key}-${slot}"]`);
+            if (el) el.textContent = txt;
+        };
+        setSummary('invested', fmtCurrencyExact(totalInvested));
+        setSummary('drift', `Drift: ${trackingDrift}%`);
+        setSummary('capital', fmtCurrencyExact(capital));
+        setSummary('card-invested', fmtCurrencyExact(totalInvested));
+        setSummary('cash', fmtCurrencyExact(cashRemainder));
+        setSummary('eff', `${efficiency}%`);
+
+        const notice = container.querySelector(`[data-exec-notice="${key}"]`);
+        if (notice) {
+            const min1 = Math.ceil(minSingleCost);
+            const minAll = Math.ceil(minBasketCost);
+            if (totalInvested === 0) {
+                notice.style.display = 'block';
+                notice.className = 'exec-notice';
+                notice.innerHTML = `<strong>Zero Whole-Share Execution:</strong> At ${fmtCurrencyExact(capital)}, every weighted allocation is below 1 ETF share price, so <strong>100% stays in Cash Remainder</strong> and projections reflect 0% equity return. Minimum <strong>₹${min1.toLocaleString('en-IN')}</strong> executes 1 share of ${minSingleName}, or <strong>~₹${minAll.toLocaleString('en-IN')}</strong> for the full ${nonZero.length}-ETF basket.`;
+            } else if (unexecutedNames.length > 0) {
+                notice.style.display = 'block';
+                notice.className = 'exec-notice is-partial';
+                notice.innerHTML = `<strong>Partial Whole-Share Execution:</strong> ${unexecutedNames.join(', ')} rounded to 0 shares at ${fmtCurrencyExact(capital)}. Invest at least <strong>~₹${minAll.toLocaleString('en-IN')}</strong> to activate all ${nonZero.length} ETFs.`;
+            } else {
+                notice.style.display = 'none';
+            }
+        }
+    }
+
+    return { totalInvested, cashRemainder, executedByShort, minSingleCost, minBasketCost };
 }
 
 function mountBars(key) {
@@ -544,15 +600,27 @@ function mountBars(key) {
     });
 }
 
-function patchBars(key, amount) {
+function patchBars(key, amount, execSummary) {
     const p = PORTFOLIOS[key];
     const container = document.getElementById(`bars-${key}`);
     if (!container) return;
 
     p.allocations.forEach((asset, idx) => {
         const el = container.querySelector(`[data-bar-amount="${key}-${idx}"]`);
-        if (el) {
-            el.textContent = asset.pct === 0 ? '—' : fmtINR(amount * asset.pct);
+        if (!el) return;
+        if (asset.pct === 0) {
+            el.className = 'alloc-bar-amount';
+            el.textContent = '—';
+            return;
+        }
+        const execVal = execSummary?.executedByShort?.[asset.name] ?? 0;
+        const targetVal = amount * asset.pct;
+        if (execVal > 0) {
+            el.className = 'alloc-bar-amount';
+            el.textContent = fmtINR(execVal);
+        } else {
+            el.className = 'alloc-bar-amount is-unexecuted';
+            el.textContent = `₹0 (Tgt ${fmtINR(targetVal)})`;
         }
     });
 }
@@ -575,19 +643,33 @@ function mountProjections(key) {
     });
 }
 
-function patchProjections(key, amount) {
+function patchProjections(key, amount, execSummary) {
     const p = PORTFOLIOS[key];
     const container = document.getElementById(`proj-${key}`);
     if (!container) return;
 
+    const totalInvested = execSummary ? execSummary.totalInvested : amount;
+    const cashRemainder = execSummary ? execSummary.cashRemainder : 0;
+
+    const noteEl = document.getElementById(`proj-note-${key}`);
+    if (noteEl) {
+        if (totalInvested === 0) {
+            noteEl.textContent = `₹0.00 executed in ETFs + ${fmtCurrencyExact(cashRemainder)} uninvested cash earns 0% return.`;
+        } else {
+            noteEl.textContent = `Compounding ${fmtCurrencyExact(totalInvested)} executed Demat capital @ ${(p.returnRate * 100).toFixed(2)}% hybrid CAGR + ${fmtCurrencyExact(cashRemainder)} idle cash.`;
+        }
+    }
+
     [1, 3, 5, 10, 15].forEach(yr => {
-        const projected = compoundGrow(amount, p.returnRate, yr);
+        const projected = compoundGrow(totalInvested, p.returnRate, yr) + cashRemainder;
         const gain = projected - amount;
-        const gainPct = ((projected / amount - 1) * 100).toFixed(0);
+        const gainPct = amount > 0 ? ((projected / amount - 1) * 100).toFixed(0) : '0';
         const valEl = container.querySelector(`[data-proj-val="${key}-${yr}"]`);
         const gainEl = container.querySelector(`[data-proj-gain="${key}-${yr}"]`);
         if (valEl) valEl.textContent = fmtINR(projected);
-        if (gainEl) gainEl.textContent = `+${fmtINR(gain)} (+${gainPct}%)`;
+        if (gainEl) {
+            gainEl.textContent = gain > 0.5 ? `+${fmtINR(gain)} (+${gainPct}%)` : `₹0 (0%)`;
+        }
     });
 }
 
@@ -737,10 +819,126 @@ function copyOrderBasket(key) {
     });
 }
 
+// ─── HYBRID ENGINE LIVE SYNC ────────────────────────────
+function syncSiteMetrics() {
+    const sh = PORTFOLIOS.maxsharpe;
+    const mv = PORTFOLIOS.minvol;
+    const eq = PORTFOLIOS.equal;
+
+    const setHtml = (id, html) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+    };
+    const alpha = ((sh.returnRate * 100) - 6.80).toFixed(2);
+    setHtml('hero-ret-val', `${(sh.returnRate * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-green);">+${alpha}% α</span>`);
+    setHtml('hero-vol-val', `${(sh.vol * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span>`);
+    setHtml('hero-sharpe-val', `${sh.sharpe.toFixed(4)} <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span>`);
+    setHtml('hero-cvar-val', `${(sh.cvar95 * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-claret);">Tail Risk</span>`);
+
+    const maxSr = Math.max(1.2, sh.sharpe, mv.sharpe, eq.sharpe);
+    const setBar = (id, sr) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const pct = Math.max(8, Math.min(100, (Math.max(0, sr) / maxSr) * 100));
+        el.style.width = `${pct.toFixed(1)}%`;
+        el.textContent = sr.toFixed(4);
+    };
+    setBar('sharpe-eq-fill', eq.sharpe);
+    setBar('sharpe-mv-fill', mv.sharpe);
+    setBar('sharpe-sh-fill', sh.sharpe);
+
+    const cardsWrap = document.getElementById('results-cards');
+    if (cardsWrap) {
+        const renderCard = (p, badgeText, badgeCls, featured) => {
+            const topRows = p.allocations.filter(a => a.pct > 0);
+            const weightRows = p === eq
+                ? `<div class="alloc-row"><div class="alloc-info"><span class="dot dot-blue"></span>11 NSE Assets Balanced</div><div class="alloc-right"><span style="font-family:'JetBrains Mono';font-weight:700;">9.09% Each</span></div></div>`
+                : topRows.map(a => `
+                    <div class="alloc-row">
+                        <div class="alloc-info"><span class="dot" style="background:${a.color}"></span>${a.name}</div>
+                        <div class="alloc-right"><span style="font-family:'JetBrains Mono';font-weight:700;">${(a.pct * 100).toFixed(1)}%</span></div>
+                    </div>`).join('');
+            return `
+                <div class="glass-card ${featured ? 'premium-card' : ''}">
+                    <div class="card-header">
+                        <div>
+                            <h3 style="font-family:'Newsreader',serif;font-size:1.25rem;font-weight:700;">${p.title}</h3>
+                            <span class="card-badge ${badgeCls}">${badgeText}</span>
+                        </div>
+                    </div>
+                    <div class="metrics">
+                        <div class="metric">
+                            <span class="label">Expected Return</span>
+                            <span class="value text-green">${(p.returnRate * 100).toFixed(2)}%</span>
+                        </div>
+                        <div class="metric">
+                            <span class="label">Volatility (Risk)</span>
+                            <span class="value ${p === mv ? 'text-blue' : ''}">${(p.vol * 100).toFixed(2)}%</span>
+                        </div>
+                        <div class="metric">
+                            <span class="label">Sharpe Ratio</span>
+                            <span class="value ${featured ? 'text-gold' : ''}">${p.sharpe.toFixed(4)}</span>
+                        </div>
+                    </div>
+                    <div class="allocation">
+                        <h4 style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ft-text-muted);margin-bottom:6px;">Hybrid Target Weights</h4>
+                        ${weightRows}
+                    </div>
+                </div>`;
+        };
+        cardsWrap.innerHTML =
+            renderCard(sh, 'Recommended for Growth', 'badge-gold', true) +
+            renderCard(mv, 'Capital Defense', 'badge-blue', false) +
+            renderCard(eq, 'Naive 1/N Benchmark', 'badge-grey', false);
+    }
+}
+
+async function loadHybridModel() {
+    try {
+        const resp = await fetch('/api/compare');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data?.portfolios) return;
+
+        if (data.livePrices) {
+            Object.entries(data.livePrices).forEach(([k, v]) => {
+                if (v > 0) ETF_PRICES[k] = Number(v);
+            });
+        }
+
+        ['maxsharpe', 'minvol', 'equal'].forEach((key) => {
+            const src = data.portfolios[key];
+            if (!src) return;
+            const m = src.metrics || {};
+            PORTFOLIOS[key].returnRate = (m.return ?? PORTFOLIOS[key].returnRate * 100) / 100;
+            PORTFOLIOS[key].vol = (m.vol ?? PORTFOLIOS[key].vol * 100) / 100;
+            PORTFOLIOS[key].sharpe = m.sharpe ?? PORTFOLIOS[key].sharpe;
+            PORTFOLIOS[key].sortino = m.sortino ?? PORTFOLIOS[key].sortino;
+            PORTFOLIOS[key].drawdown = (m.max_dd ?? PORTFOLIOS[key].drawdown * 100) / 100;
+            PORTFOLIOS[key].cvar95 = (m.cvar_95 ?? PORTFOLIOS[key].cvar95 * 100) / 100;
+
+            if (src.weights) {
+                const rebuilt = Object.entries(ASSET_META).map(([short, meta]) => ({
+                    name: short,
+                    pct: Number(((src.weights[short] || 0) / 100).toFixed(4)),
+                    color: meta.color,
+                    ticker: meta.ticker,
+                })).sort((a, b) => b.pct - a.pct);
+                PORTFOLIOS[key].allocations = rebuilt;
+            }
+        });
+
+        mountedTabs.clear();
+        syncSiteMetrics();
+        renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
+    } catch (_) {}
+}
+
 // ─── INITIALIZATION ──────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
     updateSliderFill(currentAmount);
     syncQuickButtons(currentAmount);
+    syncSiteMetrics();
     renderCalculator();
 
     const input = document.getElementById('invest-amount');
@@ -749,7 +947,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (input) {
         input.addEventListener('input', () => {
             const val = parseFloat(input.value);
-            if (val > 0) {
+            if (!isNaN(val) && val > 0) {
+                currentAmount = val;
                 if (slider) slider.value = Math.min(Math.max(val, 10000), 1000000);
                 updateSliderFill(val);
                 syncQuickButtons(val);
@@ -770,6 +969,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     loadLivePrices();
+    loadHybridModel();
 });
 
 // Expose globals for HTML event attributes

@@ -3,32 +3,47 @@ import pandas as pd
 import numpy as np
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-import os
+import os, sys, pathlib
 import datetime
 
-TICKERS = {
-    'NIFTYBEES.NS': 'Nifty 50 BeES',
-    'JUNIORBEES.NS': 'Junior BeES',
-    'BANKBEES.NS': 'Bank BeES',
-    'MID150BEES.NS': 'Midcap 150 BeES',
-    'MON100.NS': 'Motilal Nasdaq 100',
-    'GOLDBEES.NS': 'Gold BeES',
-    'SILVERBEES.NS': 'Silver BeES',
-    'SETF10GILT.NS': '10-Yr G-Sec ETF',
-    'LIQUIDBEES.NS': 'Liquid BeES'
-}
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from mpt_core import (
+    TICKERS as CORE_TICKERS, TICKER_NAMES, MAX_WEIGHT, RISK_FREE_RATE,
+    download_and_clean, compute_returns, optimize_portfolios, port_return, port_vol,
+)
 
-STRATEGY_STATS = {
-    'maxsharpe': {'name': 'Max Sharpe Portfolio', 'return': 0.1944, 'volatility': 0.1302, 'weights': {
-        'GOLDBEES.NS': 0.25, 'MID150BEES.NS': 0.25, 'MON100.NS': 0.25, 'JUNIORBEES.NS': 0.15, 'NIFTYBEES.NS': 0.10
-    }},
-    'minvol': {'name': 'Min Volatility Portfolio', 'return': 0.0821, 'volatility': 0.0520, 'weights': {
-        'LIQUIDBEES.NS': 0.45, 'SETF10GILT.NS': 0.30, 'GOLDBEES.NS': 0.15, 'NIFTYBEES.NS': 0.10
-    }},
-    'equal': {'name': 'Equal Weight Portfolio', 'return': 0.1420, 'volatility': 0.1150, 'weights': {
-        t: 1.0/9.0 for t in TICKERS.keys()
-    }}
-}
+TICKERS = {t: TICKER_NAMES[t] for t in CORE_TICKERS}
+
+def get_live_hybrid_strategies():
+    """Run live Hybrid MPT optimization across all 11 ETFs (falls back gracefully if offline)."""
+    try:
+        prices, available, _ = download_and_clean(CORE_TICKERS, verbose=False)
+        _, mu, Sigma, _ = compute_returns(prices, method='hybrid')
+        opts = optimize_portfolios(mu, Sigma, len(available), rf=RISK_FREE_RATE, max_weight=MAX_WEIGHT, verbose=False)
+        res = {}
+        map_k = {'maxsharpe': ('Max Sharpe Portfolio', 'w_sharpe'), 'minvol': ('Min Volatility Portfolio', 'w_minvol'), 'equal': ('Equal Weight Portfolio', 'w_equal')}
+        for k, (title, wk) in map_k.items():
+            w = opts[wk]
+            res[k] = {
+                'name': title,
+                'return': port_return(w, mu),
+                'volatility': port_vol(w, Sigma),
+                'weights': {t: float(w_i) for t, w_i in zip(available, w)},
+            }
+        return res
+    except Exception:
+        return {
+            'maxsharpe': {'name': 'Max Sharpe Portfolio', 'return': 0.2073, 'volatility': 0.1272, 'weights': {
+                'PHARMABEES.NS': 0.4500, 'MON100.NS': 0.3256, 'BANKBEES.NS': 0.1122, 'GOLDBEES.NS': 0.0582, 'ITBEES.NS': 0.0540
+            }},
+            'minvol': {'name': 'Min Volatility Portfolio', 'return': 0.0505, 'volatility': 0.0354, 'weights': {
+                'LIQUIDBEES.NS': 0.4500, 'GSEC10IETF.NS': 0.3708, 'PHARMABEES.NS': 0.0654, 'GOLDBEES.NS': 0.0454,
+                'NIFTYBEES.NS': 0.0285, 'ITBEES.NS': 0.0185, 'MON100.NS': 0.0125, 'BANKBEES.NS': 0.0077, 'JUNIORBEES.NS': 0.0012
+            }},
+            'equal': {'name': 'Equal Weight Portfolio', 'return': 0.1234, 'volatility': 0.1023, 'weights': {
+                t: 1.0 / len(CORE_TICKERS) for t in CORE_TICKERS
+            }}
+        }
 
 def fetch_data():
     raw = yf.download(list(TICKERS.keys()), period='5y', auto_adjust=True, progress=False, group_by='column')
@@ -66,7 +81,8 @@ def fetch_data():
 
 def generate_excel(amount, strategy_id):
     stats = fetch_data()
-    strategy = STRATEGY_STATS.get(strategy_id, STRATEGY_STATS['maxsharpe'])
+    live_strats = get_live_hybrid_strategies()
+    strategy = live_strats.get(strategy_id, live_strats['maxsharpe'])
     weights = strategy['weights']
     
     wb = openpyxl.Workbook()

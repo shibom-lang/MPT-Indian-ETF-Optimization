@@ -19,8 +19,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from src.mpt_core import (
     port_return, port_vol, port_sharpe, port_sortino,
     port_calmar, max_drawdown, cvar_95,
+    compute_returns, compute_hybrid_returns, portfolio_daily_series,
     optimize_portfolios, run_monte_carlo,
-    RISK_FREE_RATE, MAX_WEIGHT, TRADING_DAYS,
+    RISK_FREE_RATE, MAX_WEIGHT, TRADING_DAYS, HYBRID_ALPHA,
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -239,6 +240,45 @@ def test_monte_carlo_best_idx_valid():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Tests — Hybrid Recalibration Model (EWMA + Shrinkage + PSD)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_hybrid_reacts_to_sustained_drawdown():
+    """Hybrid expected return must drop below static average after a sustained asset crash."""
+    n_days = 400
+    dates = pd.date_range('2024-01-01', periods=n_days, freq='B')
+    # Asset A rises steadily for 300 days then drops smoothly over 100 days (simulating ₹148 -> ₹102)
+    a_px = np.concatenate([
+        np.linspace(100, 148, 300),
+        np.linspace(148, 102, 100),
+    ])
+    b_px = np.linspace(100, 155, n_days)
+    c_px = np.linspace(100, 128, n_days)
+    prices = pd.DataFrame({'A': a_px, 'B': b_px, 'C': c_px}, index=dates)
+
+    hyb = compute_hybrid_returns(prices, hybrid_alpha=HYBRID_ALPHA)
+    assert hyb['mu'][0] < hyb['mu_static'][0], \
+        f"Hybrid mu[0]={hyb['mu'][0]:.4f} should react below static={hyb['mu_static'][0]:.4f}"
+    # Hybrid Sigma must be symmetric & strictly positive definite
+    assert np.allclose(hyb['Sigma'], hyb['Sigma'].T, atol=1e-10)
+    eigvals = np.linalg.eigvalsh(hyb['Sigma'])
+    assert np.all(eigvals > 0), f"Hybrid Sigma eigenvalues must be > 0, got {eigvals}"
+
+
+def test_portfolio_daily_series_handles_staggered_ipo():
+    """portfolio_daily_series must re-normalise active weights across listed ETFs without NaNs."""
+    dates = pd.date_range('2023-01-01', periods=5, freq='B')
+    daily = pd.DataFrame({
+        'A': [0.01, 0.02, 0.01, -0.01, 0.02],
+        'B': [np.nan, np.nan, 0.03, 0.01, -0.02],
+    }, index=dates)
+    s = portfolio_daily_series([0.6, 0.4], daily, ['A', 'B'])
+    assert not s.isna().any(), "Series should not contain NaNs during staggered listing"
+    assert abs(s.iloc[0] - 0.01) < 1e-10, "Pre-IPO day should allocate 100% of active weight to A"
+    assert abs(s.iloc[2] - (0.6 * 0.01 + 0.4 * 0.03)) < 1e-10
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Runner (allows `python tests/test_optimizer.py`)
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -267,6 +307,8 @@ if __name__ == '__main__':
         test_monte_carlo_weight_sums,
         test_monte_carlo_weight_cap,
         test_monte_carlo_best_idx_valid,
+        test_hybrid_reacts_to_sustained_drawdown,
+        test_portfolio_daily_series_handles_staggered_ipo,
     ]
 
     passed = failed = 0

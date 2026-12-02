@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css?v=20261203c">
+    <link rel="stylesheet" href="/style.css?v=20261203d">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
@@ -495,44 +495,66 @@
 
 <script type="module">
 // ─── Configuration ────────────────────────────────────────────────
+const ASSET_COLOR_MAP = {
+    NiftyBees: '#0C2340', JuniorBees: '#990F3D', BankBees: '#D97706', Mid150Bees: '#00665E',
+    Nasdaq100: '#4A3E72', GoldBees: '#B8860B', SilverBees: '#8899A6', GSec10Yr: '#B83280',
+    LiquidBees: '#5B6B82', ITBees: '#2563EB', PharmaBees: '#059669'
+};
+
 const PORTFOLIOS = {
     maxsharpe: {
         label: 'Max Sharpe', color: '#B8860B',
-        metrics: { 'Expected Return': '19.44%', 'Volatility': '13.02%', 'Sharpe Ratio': '0.9631', 'Max Drawdown': '-8.42%' },
+        metrics: { 'Expected Return': '20.78%', 'Volatility': '12.73%', 'Sharpe Ratio': '1.0986', 'Max Drawdown': '-28.65%' },
         allocations: [
-            { name: 'GoldBees',   pct: 25.0, color: '#B8860B' },
-            { name: 'Mid150Bees', pct: 25.0, color: '#00665E' },
-            { name: 'Nasdaq100',  pct: 25.0, color: '#4A3E72' },
-            { name: 'JuniorBees', pct: 15.0, color: '#990F3D' },
-            { name: 'NiftyBees',  pct: 10.0, color: '#0C2340' },
+            { name: 'PharmaBees', pct: 45.00, color: '#059669' },
+            { name: 'Nasdaq100',  pct: 32.49, color: '#4A3E72' },
+            { name: 'BankBees',   pct: 11.28, color: '#D97706' },
+            { name: 'GoldBees',   pct: 5.93,  color: '#B8860B' },
+            { name: 'ITBees',     pct: 5.30,  color: '#2563EB' },
         ]
     },
     minvol: {
         label: 'Min Volatility', color: '#00665E',
-        metrics: { 'Expected Return': '8.21%', 'Volatility': '5.20%', 'Sharpe Ratio': '0.6512', 'Max Drawdown': '-1.72%' },
+        metrics: { 'Expected Return': '5.09%', 'Volatility': '3.53%', 'Sharpe Ratio': '-0.4848', 'Max Drawdown': '-4.08%' },
         allocations: [
-            { name: 'LiquidBees', pct: 45.0, color: '#5B6B82' },
-            { name: 'GSec10Yr',   pct: 30.0, color: '#B83280' },
-            { name: 'GoldBees',   pct: 15.0, color: '#B8860B' },
-            { name: 'NiftyBees',  pct: 10.0, color: '#0C2340' },
+            { name: 'LiquidBees', pct: 45.00, color: '#5B6B82' },
+            { name: 'GSec10Yr',   pct: 36.94, color: '#B83280' },
+            { name: 'PharmaBees', pct: 6.61,  color: '#059669' },
+            { name: 'GoldBees',   pct: 4.56,  color: '#B8860B' },
+            { name: 'NiftyBees',  pct: 3.00,  color: '#0C2340' },
         ]
     },
     equal: {
         label: 'Equal Weight', color: '#5A5047',
-        metrics: { 'Expected Return': '14.20%', 'Volatility': '11.50%', 'Sharpe Ratio': '0.7300', 'Max Drawdown': '-7.26%' },
-        allocations: [
-            { name: 'NiftyBees',  pct: 11.1, color: '#0C2340' },
-            { name: 'JuniorBees', pct: 11.1, color: '#990F3D' },
-            { name: 'BankBees',   pct: 11.1, color: '#D97706' },
-            { name: 'Mid150Bees', pct: 11.1, color: '#00665E' },
-            { name: 'Nasdaq100',  pct: 11.1, color: '#4A3E72' },
-            { name: 'GoldBees',   pct: 11.1, color: '#B8860B' },
-            { name: 'SilverBees', pct: 11.1, color: '#8899A6' },
-            { name: 'GSec10Yr',   pct: 11.1, color: '#B83280' },
-            { name: 'LiquidBees', pct: 11.1, color: '#5B6B82' },
-        ]
+        metrics: { 'Expected Return': '11.70%', 'Volatility': '10.19%', 'Sharpe Ratio': '0.4806', 'Max Drawdown': '-25.19%' },
+        allocations: Object.keys(ASSET_COLOR_MAP).map(name => ({ name, pct: 9.09, color: ASSET_COLOR_MAP[name] }))
     }
 };
+
+async function syncHybridPortfolios() {
+    try {
+        const res = await fetch('/api/compare');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.portfolios) return;
+        ['maxsharpe', 'minvol', 'equal'].forEach(key => {
+            const src = data.portfolios[key];
+            if (!src) return;
+            const m = src.metrics || {};
+            PORTFOLIOS[key].metrics = {
+                'Expected Return': `${Number(m.return).toFixed(2)}%`,
+                'Volatility': `${Number(m.vol).toFixed(2)}%`,
+                'Sharpe Ratio': Number(m.sharpe).toFixed(4),
+                'Max Drawdown': `${Number(m.max_dd).toFixed(2)}%`,
+            };
+            PORTFOLIOS[key].allocations = Object.entries(src.weights || {})
+                .filter(([, w]) => w > 0.01)
+                .sort((a, b) => b[1] - a[1])
+                .map(([name, pct]) => ({ name, pct: Number(pct), color: ASSET_COLOR_MAP[name] || '#0C2340' }));
+        });
+        showPortTab(currentPortTab);
+    } catch (_) {}
+}
 
 let currentPeriod = '1mo';
 let currentPortTab = 'maxsharpe';
@@ -926,6 +948,7 @@ updateMarketStatus();
 setInterval(updateMarketStatus, 30 * 1000);
 showPortTab('maxsharpe');
 fetchHistory();
+syncHybridPortfolios();
 if (refreshTimer) clearInterval(refreshTimer);
 refreshTimer = setInterval(fetchHistory, 60 * 1000);
 </script>

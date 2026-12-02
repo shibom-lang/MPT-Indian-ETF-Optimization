@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css?v=20261203c">
+    <link rel="stylesheet" href="/style.css?v=20261203d">
     <style>
         :root {
             color-scheme: light; /* Ensures iOS Safari/Chrome forces light native form controls */
@@ -320,20 +320,20 @@
 
                 <div class="hero-metrics-bar">
                     <div class="h-metric">
-                        <div class="h-metric-label">Max Sharpe Return</div>
-                        <div class="h-metric-val">19.44% <span style="font-size:10px;color:var(--ft-green);">+12.64% α</span></div>
+                        <div class="h-metric-label">Hybrid Max Sharpe Return</div>
+                        <div class="h-metric-val" id="hero-ret-val">20.78% <span style="font-size:10px;color:var(--ft-green);">+13.98% α</span></div>
                     </div>
                     <div class="h-metric">
-                        <div class="h-metric-label">Annual Volatility</div>
-                        <div class="h-metric-val">13.02% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span></div>
+                        <div class="h-metric-label">Hybrid Volatility</div>
+                        <div class="h-metric-val" id="hero-vol-val">12.73% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span></div>
                     </div>
                     <div class="h-metric">
                         <div class="h-metric-label">Sharpe Ratio</div>
-                        <div class="h-metric-val">0.9631 <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span></div>
+                        <div class="h-metric-val" id="hero-sharpe-val">1.0986 <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span></div>
                     </div>
                     <div class="h-metric">
                         <div class="h-metric-label">95% Daily CVaR</div>
-                        <div class="h-metric-val">-1.42% <span style="font-size:10px;color:var(--ft-claret);">Tail Risk</span></div>
+                        <div class="h-metric-val" id="hero-cvar-val">-2.16% <span style="font-size:10px;color:var(--ft-claret);">Tail Risk</span></div>
                     </div>
                 </div>
             </div>
@@ -379,9 +379,9 @@
 
                     <div class="pipeline-step">
                         <div class="step-badge">STAGE 02</div>
-                        <h3 class="step-title">Risk-Return Balancing</h3>
-                        <p class="step-summary">Modern Portfolio Theory tests thousands of asset weight combinations to find the peak Sharpe ratio (maximum return per unit of volatility).</p>
-                        <div class="step-meta">SLSQP Quadratic Solver · 45% Safety Concentration Cap</div>
+                        <h3 class="step-title">Hybrid EWMA + Risk Balancing</h3>
+                        <p class="step-summary">Blends 65% multi-year structural history with 35% rolling EWMA returns &amp; Ledoit-Wolf shrunk covariance to adapt to regime shifts without whipsaw.</p>
+                        <div class="step-meta">65% LT Anchor + 35% EWMA · 45% Concentration Cap</div>
                     </div>
 
                     <div class="pipeline-connector">
@@ -402,27 +402,27 @@
                     <p style="font-size:13px;color:var(--ft-text-muted);margin-bottom:1rem;">
                         The Sharpe Ratio quantifies excess return per unit of volatility relative to the risk-free rate (6.80% p.a. RBI 91D T-Bill). Higher values indicate superior risk efficiency.
                     </p>
-                    <div class="sharpe-visual">
+                    <div class="sharpe-visual" id="sharpe-bars-visual">
                         <div class="sharpe-bar">
                             <span class="sharpe-label">Equal Weight (Naive)</span>
                             <div class="bar-track">
-                                <div class="bar-fill bar-grey" style="width: 73.00%">0.7300</div>
+                                <div class="bar-fill bar-grey" id="sharpe-eq-fill" style="width: 40.0%">0.4806</div>
                             </div>
                         </div>
                         <div class="sharpe-bar">
                             <span class="sharpe-label">Min Volatility (Defensive)</span>
                             <div class="bar-track">
-                                <div class="bar-fill bar-blue" style="width: 65.12%">0.6512</div>
+                                <div class="bar-fill bar-blue" id="sharpe-mv-fill" style="width: 8.0%">-0.4848</div>
                             </div>
                         </div>
                         <div class="sharpe-bar">
                             <span class="sharpe-label">Max Sharpe (Optimal ★)</span>
                             <div class="bar-track">
-                                <div class="bar-fill bar-gold" style="width: 96.31%">0.9631</div>
+                                <div class="bar-fill bar-gold" id="sharpe-sh-fill" style="width: 91.5%">1.0986</div>
                             </div>
                         </div>
                     </div>
-                    <p class="sharpe-note">* Bar length represents risk-adjusted efficiency score. Computed over 7-year NSE historical trading history.</p>
+                    <p class="sharpe-note">* Bar length represents live hybrid risk-adjusted efficiency score (65% 7-Yr Anchor + 35% 126d EWMA).</p>
                 </div>
             </div>
         </section>
@@ -482,7 +482,7 @@
                         <div id="kpi-container-maxsharpe"></div>
 
                         <div class="alloc-description">
-                            <p><strong>Strategic Thesis:</strong> Maximizes risk-adjusted capital appreciation by pairing the sovereign stability of physical Gold with the compounding engines of Midcap 150, Nasdaq-100, and Nifty 50.</p>
+                            <p><strong>Strategic Thesis:</strong> Hybrid optimization pairing 65% multi-year historical anchor with 35% live EWMA regime signals — dynamically dialing down lagging commodities while concentrating in high-Sharpe growth engines.</p>
                         </div>
 
                         <div class="alloc-breakdown">
@@ -495,11 +495,12 @@
 
                         <div class="projections-section">
                             <h4>Compound Growth Projections (1 to 15 Years)</h4>
+                            <p class="proj-note" id="proj-note-maxsharpe"></p>
                             <div class="proj-grid" id="proj-maxsharpe"></div>
                         </div>
 
                         <div class="alloc-bars-section">
-                            <h4>Detailed Allocation Breakdown</h4>
+                            <h4>Detailed Allocation Breakdown (Actual Executed vs Target)</h4>
                             <div class="alloc-bars" id="bars-maxsharpe"></div>
                         </div>
                     </div>
@@ -509,7 +510,7 @@
                         <div id="kpi-container-minvol"></div>
 
                         <div class="alloc-description">
-                            <p><strong>Strategic Thesis:</strong> Capital preservation priority. Anchors capital in sovereign debt (G-Sec 10Yr) and money-market instruments (LiquidBees) with minimal equity drag.</p>
+                            <p><strong>Strategic Thesis:</strong> Capital preservation priority. Anchors capital in sovereign debt (G-Sec 10Yr) and money-market instruments (LiquidBees) with Ledoit-Wolf + 63d EWMA volatility dampening.</p>
                         </div>
 
                         <div class="alloc-breakdown">
@@ -522,11 +523,12 @@
 
                         <div class="projections-section">
                             <h4>Compound Growth Projections (1 to 15 Years)</h4>
+                            <p class="proj-note" id="proj-note-minvol"></p>
                             <div class="proj-grid" id="proj-minvol"></div>
                         </div>
 
                         <div class="alloc-bars-section">
-                            <h4>Detailed Allocation Breakdown</h4>
+                            <h4>Detailed Allocation Breakdown (Actual Executed vs Target)</h4>
                             <div class="alloc-bars" id="bars-minvol"></div>
                         </div>
                     </div>
@@ -536,7 +538,7 @@
                         <div id="kpi-container-equal"></div>
 
                         <div class="alloc-description">
-                            <p><strong>Strategic Thesis:</strong> Naive 1/N allocation evenly split across all 11 liquid instruments. Serves as our empirical benchmark against modern algorithmic portfolio selection.</p>
+                            <p><strong>Strategic Thesis:</strong> Naive 1/N allocation evenly split across all 11 liquid instruments. Serves as our empirical benchmark against algorithmic Hybrid portfolio selection.</p>
                         </div>
 
                         <div class="alloc-breakdown">
@@ -549,11 +551,12 @@
 
                         <div class="projections-section">
                             <h4>Compound Growth Projections (1 to 15 Years)</h4>
+                            <p class="proj-note" id="proj-note-equal"></p>
                             <div class="proj-grid" id="proj-equal"></div>
                         </div>
 
                         <div class="alloc-bars-section">
-                            <h4>Detailed Allocation Breakdown</h4>
+                            <h4>Detailed Allocation Breakdown (Actual Executed vs Target)</h4>
                             <div class="alloc-bars" id="bars-equal"></div>
                         </div>
                     </div>
@@ -570,7 +573,7 @@
                 <h2 class="section-title">Optimal Portfolio Configurations</h2>
                 <p class="section-desc">Comparing the three quantitative strategies side by side.</p>
 
-                <div class="cards-grid">
+                <div class="cards-grid" id="results-cards">
                     <!-- MAX SHARPE -->
                     <div class="glass-card premium-card reveal">
                         <div class="card-header">

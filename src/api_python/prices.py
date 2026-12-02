@@ -7,7 +7,7 @@ class handler(BaseHTTPRequestHandler):
             import yfinance as yf
             import pandas as pd
 
-            tickers = ['NIFTYBEES.NS', 'JUNIORBEES.NS', 'BANKBEES.NS', 'MID150BEES.NS', 'MON100.NS', 'GOLDBEES.NS', 'SILVERBEES.NS', 'SETF10GILT.NS', 'LIQUIDBEES.NS']
+            tickers = ['NIFTYBEES.NS', 'JUNIORBEES.NS', 'BANKBEES.NS', 'MID150BEES.NS', 'MON100.NS', 'GOLDBEES.NS', 'SILVERBEES.NS', 'SETF10GILT.NS', 'LIQUIDBEES.NS', 'ITBEES.NS', 'PHARMABEES.NS']
             names = {
                 'NIFTYBEES.NS':  'Nifty 50 BeES',
                 'JUNIORBEES.NS': 'Junior BeES',
@@ -18,6 +18,8 @@ class handler(BaseHTTPRequestHandler):
                 'SILVERBEES.NS': 'Silver BeES',
                 'SETF10GILT.NS': '10-Yr G-Sec ETF',
                 'LIQUIDBEES.NS': 'Liquid BeES',
+                'ITBEES.NS':     'Nifty IT BeES',
+                'PHARMABEES.NS': 'Pharma BeES',
             }
 
             # Download last 5 trading days to ensure we have at least 2 valid close prices

@@ -111,6 +111,12 @@ N_MC          = 10_000  # Monte Carlo portfolios
 TRADING_DAYS  = 252
 RAW_RETURN_THRESHOLD = 0.15   # flag |daily return| > 15% as artifact
 
+# Hybrid Recalibration Parameters (Structural Anchor + Live EWMA Dynamics)
+HYBRID_ALPHA      = 0.35   # 65% Long-Term Structural Anchor + 35% Recent EWMA
+EWMA_HALFLIFE_RET = 126    # ~6-month half-life for expected return adaptation
+EWMA_HALFLIFE_COV = 63     # ~1-quarter half-life for volatility & correlation clustering
+SHRINK_DELTA      = 0.15   # Diagonal Ledoit-Wolf-style covariance shrinkage factor
+
 # ─────────────────────────────────────────────────────────────────────────────
 # STEP 1 — DATA DOWNLOAD & CLEANING
 # ─────────────────────────────────────────────────────────────────────────────
@@ -187,44 +193,42 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
                  and prices[t.upper()].notna().sum() >= min_obs]
     prices = prices[[t.upper() for t in available]].copy()
 
-    # Drop completely empty rows, forward-fill minor holiday gaps, then drop remaining gaps
-    prices.dropna(how='all', inplace=True)
-    prices.ffill(inplace=True)
-    prices.dropna(inplace=True)
+    # ── Clean split / corporate-action price discontinuities FIRST (per ticker)
+    # Must happen BEFORE any cross-asset alignment so a newer ETF never wipes
+    # out 2019–2024 data or hides 2019 1:10 splits.
+    prices_c = prices.copy().astype(float)
+    cleaned_dates = {}
+
+    for col in prices_c.columns:
+        s = prices_c[col].dropna()
+        if len(s) < 2:
+            continue
+        chk = s.pct_change()
+        bad_idx = chk.index[chk.abs() > threshold].tolist()
+        if bad_idx:
+            nan_set = set()
+            for bad_dt in bad_idx:
+                pos = s.index.get_loc(bad_dt)
+                if pos > 0:
+                    nan_set.add(s.index[pos - 1])
+                nan_set.add(bad_dt)
+            s.loc[sorted(nan_set)] = np.nan
+            cleaned_dates[col] = sorted([str(d.date()) for d in nan_set])
+            if verbose:
+                print(f"  ⚠️   {col}: cleaned artifacts on {cleaned_dates[col]}")
+        s = s.interpolate(method='time', limit=10).ffill()
+        prices_c[col] = s
+
+    # Drop completely empty rows & fill minor holiday gaps per column without backfilling pre-listing history
+    prices_c.dropna(how='all', inplace=True)
+    prices_c = prices_c.ffill(limit=5)
 
     if verbose and len(available) < len(tickers):
         missing = [t for t in tickers if t not in available]
         print(f"  ⚠️   {len(missing)} ticker(s) unavailable or insufficient history (<{min_obs} days): {missing}")
 
-    # ── Clean split / corporate-action price discontinuities ─────────────────
-    # Yahoo Finance can produce multi-day price jumps around stock splits
-    # (e.g., NIFTYBEES/BANKBEES/GOLDBEES 1:10 split in Dec 2019).
-    # Strategy: NaN the bad price AND the price before it (which causes the
-    # bad return), then restore via linear time interpolation.
-    prices_c = prices.copy().astype(float)
-    cleaned_dates = {}
-
-    for col in prices_c.columns:
-        chk     = prices_c[col].pct_change()
-        bad_idx = chk.index[chk.abs() > threshold].tolist()
-        if bad_idx:
-            nan_set = set()
-            for bad_dt in bad_idx:
-                pos = prices_c.index.get_loc(bad_dt)
-                if pos > 0:
-                    nan_set.add(prices_c.index[pos - 1])
-                nan_set.add(bad_dt)
-            prices_c.loc[sorted(nan_set), col] = np.nan
-            cleaned_dates[col] = sorted([str(d.date()) for d in nan_set])
-            if verbose:
-                print(f"  ⚠️   {col}: cleaned artifacts on {cleaned_dates[col]}")
-
-    prices_c = prices_c.interpolate(method='time', limit=10)
-    prices_c.ffill(inplace=True)
-    prices_c.bfill(inplace=True)
-
     # Verify cleaning
-    verify_ret = prices_c.pct_change()
+    verify_ret = prices_c.pct_change(fill_method=None)
     still_bad  = verify_ret.abs() > threshold
     if still_bad.any().any():
         count = int(still_bad.sum().sum())
@@ -265,25 +269,83 @@ def download_benchmark(start=START_DATE, end=END_DATE, verbose=False):
 # STEP 2 — RETURNS & STATISTICS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def compute_returns(prices):
+def compute_returns(prices, method='hybrid', hybrid_alpha=HYBRID_ALPHA,
+                    hl_ret=EWMA_HALFLIFE_RET, hl_cov=EWMA_HALFLIFE_COV,
+                    shrink_delta=SHRINK_DELTA):
     """
     Compute annualised expected returns, covariance, and correlation matrices.
 
-    Args:
-        prices (pd.DataFrame): Clean daily price DataFrame.
+    Uses the Hybrid Recalibration model by default ('hybrid') preserving full
+    per-asset history via pairwise covariance + nearest-PSD eigenvalue floor:
+      - mu_hybrid    = (1 - alpha) * mu_long_term + alpha * mu_ewma
+      - Sigma_hybrid = (1 - alpha) * Sigma_shrunk + alpha * Sigma_ewma
 
-    Returns:
-        tuple: (daily_returns, mu, Sigma, corr)
-            - daily_returns: daily % change DataFrame
-            - mu:    np.ndarray of annualised expected returns
-            - Sigma: np.ndarray annualised covariance matrix
-            - corr:  pd.DataFrame correlation matrix
+    Pass method='static' to recover unweighted full-sample averages.
     """
-    daily  = prices.pct_change().dropna()
-    mu_s   = daily.mean() * TRADING_DAYS
-    cov_s  = daily.cov()  * TRADING_DAYS
-    corr   = daily.corr()
-    return daily, mu_s.values, cov_s.values, corr
+    daily_raw = prices.pct_change(fill_method=None)
+    daily = daily_raw.dropna(how='all')
+    corr = daily.corr(min_periods=min(60, max(2, len(daily))))
+
+    mu_lt = daily.mean(skipna=True) * TRADING_DAYS
+    cov_lt = daily.cov(min_periods=min(60, max(2, len(daily)))) * TRADING_DAYS
+    cov_lt = cov_lt.fillna(0.0)
+
+    if method == 'static' or len(daily) < 5:
+        vals, vecs = np.linalg.eigh(0.5 * (cov_lt.values + cov_lt.values.T))
+        sigma_stat = vecs @ np.diag(np.maximum(vals, 1e-8)) @ vecs.T
+        return daily, mu_lt.values, sigma_stat, corr
+
+    mu_ewma = pd.Series(index=daily.columns, dtype=float)
+    for col in daily.columns:
+        col_d = daily[col].dropna()
+        if len(col_d) < 2:
+            mu_ewma[col] = mu_lt[col]
+        else:
+            min_p = min(20, len(col_d))
+            mu_ewma[col] = float(col_d.ewm(halflife=hl_ret, min_periods=min_p).mean().iloc[-1] * TRADING_DAYS)
+    mu_s = (1.0 - hybrid_alpha) * mu_lt + hybrid_alpha * mu_ewma
+
+    # Ledoit-Wolf style diagonal shrinkage on long-term pairwise covariance
+    diag_lt = pd.DataFrame(
+        np.diag(np.diag(cov_lt.values)), index=cov_lt.index, columns=cov_lt.columns
+    )
+    cov_lt_shrunk = (1.0 - shrink_delta) * cov_lt + shrink_delta * diag_lt
+
+    # Recent quarterly EWMA covariance (computed on each column/pair's recent valid window)
+    ewm_tail = daily.ffill().dropna()
+    if len(ewm_tail) >= 20:
+        ewm_cov_df = ewm_tail.ewm(halflife=hl_cov, min_periods=min(20, len(ewm_tail))).cov()
+        cov_ewma = ewm_cov_df.loc[ewm_tail.index[-1]].reindex(index=cov_lt.index, columns=cov_lt.columns) * TRADING_DAYS
+        cov_ewma = cov_ewma.fillna(cov_lt_shrunk)
+    else:
+        cov_ewma = cov_lt_shrunk
+
+    cov_s = (1.0 - hybrid_alpha) * cov_lt_shrunk + hybrid_alpha * cov_ewma
+    # Symmetrize & project onto PSD cone so SLSQP never sees numerical negative variance
+    sym = 0.5 * (cov_s.values + cov_s.values.T)
+    vals, vecs = np.linalg.eigh(sym)
+    sigma = vecs @ np.diag(np.maximum(vals, 1e-8)) @ vecs.T
+
+    return daily, mu_s.values, sigma, corr
+
+
+def compute_hybrid_returns(prices, hybrid_alpha=HYBRID_ALPHA,
+                           hl_ret=EWMA_HALFLIFE_RET, hl_cov=EWMA_HALFLIFE_COV,
+                           shrink_delta=SHRINK_DELTA):
+    """Explicit alias returning hybrid (daily, mu, Sigma, corr) plus static baseline."""
+    daily, mu_hyb, sigma_hyb, corr = compute_returns(
+        prices, method='hybrid', hybrid_alpha=hybrid_alpha,
+        hl_ret=hl_ret, hl_cov=hl_cov, shrink_delta=shrink_delta
+    )
+    _, mu_stat, sigma_stat, _ = compute_returns(prices, method='static')
+    return {
+        'daily': daily,
+        'mu': mu_hyb,
+        'Sigma': sigma_hyb,
+        'mu_static': mu_stat,
+        'Sigma_static': sigma_stat,
+        'corr': corr,
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -359,6 +421,22 @@ def max_drawdown(price_series):
     return float(dd.min())
 
 
+def portfolio_daily_series(w_vec, daily_returns, tickers):
+    """
+    Daily portfolio return series handling staggered ETF listing dates cleanly.
+    When an asset has not yet listed (NaN), active weights re-normalise across listed assets.
+    """
+    sub = daily_returns[tickers]
+    w_s = pd.Series(w_vec, index=tickers)
+    if not sub.isna().any().any():
+        return sub.dot(w_s)
+    mask = sub.notna()
+    active_w = mask.mul(w_s, axis=1)
+    denom = active_w.sum(axis=1).replace(0, np.nan)
+    norm_w = active_w.div(denom, axis=0).fillna(0.0)
+    return (sub.fillna(0.0) * norm_w).sum(axis=1)
+
+
 def portfolio_drawdown(w_vec, daily_returns, tickers):
     """
     Time-series of portfolio drawdown given weight vector.
@@ -366,7 +444,7 @@ def portfolio_drawdown(w_vec, daily_returns, tickers):
     Returns:
         pd.Series: Drawdown series (values <= 0).
     """
-    pret = daily_returns[tickers].dot(pd.Series(w_vec, index=tickers))
+    pret = portfolio_daily_series(w_vec, daily_returns, tickers)
     cum  = (1 + pret).cumprod()
     return (cum - cum.cummax()) / cum.cummax()
 
@@ -399,20 +477,9 @@ def optimize_portfolios(mu, Sigma, n, rf=RISK_FREE_RATE,
                         max_weight=MAX_WEIGHT, verbose=True):
     """
     Compute Max Sharpe and Min Volatility portfolio weights using SLSQP.
-
-    Args:
-        mu (np.ndarray):    Annualised expected returns vector (length n).
-        Sigma (np.ndarray): Annualised covariance matrix (n × n).
-        n (int):            Number of assets.
-        rf (float):         Risk-free rate.
-        max_weight (float): Maximum weight per asset (e.g. 0.45).
-        verbose (bool):     Print convergence status.
-
-    Returns:
-        dict with keys:
-            'w_sharpe', 'w_minvol', 'w_equal',
-            'res_sh', 'res_mv'
     """
+    if n <= 0:
+        raise ValueError("Cannot optimize an empty asset universe (n == 0).")
     constraints = [{'type': 'eq', 'fun': lambda w: np.sum(w) - 1}]
     bounds      = tuple((0.0, max_weight) for _ in range(n))
     w0          = np.array([1 / n] * n)
@@ -561,13 +628,21 @@ def compute_asset_stats(prices, daily_returns, mu_s, cov_s, rf=RISK_FREE_RATE):
 # STEP 7 — TIME SERIES & ECONOMETRICS (v2.0)
 # ─────────────────────────────────────────────────────────────────────────────
 
-def compute_rolling_metrics(daily_returns, window=252):
+def compute_rolling_metrics(daily_returns, window=252, rf=RISK_FREE_RATE):
     """
-    Computes rolling annualized return and volatility for regime shift analysis.
+    Computes rolling annualized return, volatility, and Sharpe ratio for regime shift analysis.
     """
     roll_ret = daily_returns.rolling(window).mean() * TRADING_DAYS
     roll_vol = daily_returns.rolling(window).std() * np.sqrt(TRADING_DAYS)
+    roll_sharpe = (roll_ret - rf) / roll_vol.replace(0, np.nan)
     return roll_ret, roll_vol
+
+
+def compute_rolling_sharpe(daily_returns, window=252, rf=RISK_FREE_RATE):
+    """Compute rolling annualised Sharpe ratio series per asset."""
+    roll_ret = daily_returns.rolling(window).mean() * TRADING_DAYS
+    roll_vol = daily_returns.rolling(window).std() * np.sqrt(TRADING_DAYS)
+    return (roll_ret - rf) / roll_vol.replace(0, np.nan)
 
 def compute_ewma_volatility(daily_returns, lambda_decay=0.94):
     """
@@ -592,8 +667,9 @@ def run_backtest_rebalancing(daily_returns, target_weights, tickers, frequency='
     current_buckets = 100.0 * w
     
     for date, ret in daily_returns[tickers].iterrows():
-        # EOD bucket values
-        current_buckets = current_buckets * (1 + ret)
+        # Hold cash/listed weight for pre-IPO assets (treat missing return as 0.0)
+        safe_ret = ret.fillna(0.0)
+        current_buckets = current_buckets * (1 + safe_ret)
         eod_value = current_buckets.sum()
         port_vals.append(eod_value)
         
@@ -655,7 +731,7 @@ def portfolio_metrics(w, mu, Sigma, daily_returns, tickers, rf=RISK_FREE_RATE):
     dd_s = portfolio_drawdown(w, daily_returns, tickers)
     mdd  = float(dd_s.min())
 
-    port_daily = daily_returns[tickers].dot(pd.Series(w, index=tickers))
+    port_daily = portfolio_daily_series(w, daily_returns, tickers)
     down       = port_daily[port_daily < 0]
     down_vol   = float(down.std() * np.sqrt(TRADING_DAYS)) if len(down) > 1 else 1e-10
     sortino    = (r - rf) / down_vol if down_vol > 1e-10 else 0.0
@@ -704,9 +780,9 @@ def run_full_pipeline(verbose=True):
     cov_s = pd.DataFrame(Sigma, index=tickers, columns=tickers)
 
     # Rolling windows
-    daily_df = prices.pct_change().dropna()
-    roll_ret  = daily_df.rolling(252).mean() * 252
-    roll_vol  = daily_df.rolling(252).std()  * np.sqrt(252)
+    daily_df = daily_r
+    roll_ret  = daily_df.rolling(252, min_periods=60).mean() * 252
+    roll_vol  = daily_df.rolling(252, min_periods=60).std()  * np.sqrt(252)
 
     # 3. Optimization
     opts = optimize_portfolios(mu, Sigma, len(tickers), verbose=verbose)
@@ -724,10 +800,10 @@ def run_full_pipeline(verbose=True):
         pm[name] = portfolio_metrics(w, mu, Sigma, daily_df, tickers)
 
     # 7. Cumulative growth (₹100 invested)
-    cum_g = (1 + daily_df).cumprod() * 100
+    cum_g = (1 + daily_df.fillna(0.0)).cumprod() * 100
     pg = {}
     for name, w in [('sharpe', w_sh), ('minvol', w_mv), ('equal', w_eq)]:
-        pg[name] = (1 + daily_df[tickers].dot(pd.Series(w, index=tickers))).cumprod() * 100
+        pg[name] = (1 + portfolio_daily_series(w, daily_df, tickers)).cumprod() * 100
 
     # Benchmark growth (aligned dates)
     if benchmark is not None:

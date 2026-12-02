@@ -685,9 +685,22 @@ section h2 {
 }
 .alloc-bar-amount {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.95rem; font-weight: 800; width: 120px;
+  font-size: 0.9rem; font-weight: 800; min-width: 120px;
   text-align: right; color: var(--ft-green); flex-shrink: 0;
   font-variant-numeric: tabular-nums;
+}
+.alloc-bar-amount.is-unexecuted {
+  color: var(--ft-text-muted); font-size: 0.8rem; font-weight: 600;
+}
+.exec-notice {
+  margin-top: 0.85rem; padding: 0.7rem 0.9rem;
+  background: var(--ft-paper); border: 1px solid var(--ft-border);
+  border-left: 3px solid var(--ft-claret); border-radius: 3px;
+  font-size: 0.8rem; line-height: 1.5; color: var(--ft-navy);
+}
+.exec-notice.is-partial { border-left-color: var(--ft-gold); }
+.proj-note {
+  font-size: 0.78rem; color: var(--ft-text-muted); margin: -0.25rem 0 0.75rem;
 }
 .alloc-bar-pct {
   font-family: 'JetBrains Mono', monospace;

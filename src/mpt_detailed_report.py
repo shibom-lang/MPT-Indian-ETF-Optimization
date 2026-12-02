@@ -39,6 +39,7 @@ from mpt_core import (
     download_and_clean, download_benchmark,
     compute_returns, optimize_portfolios, run_monte_carlo,
     compute_asset_stats, portfolio_metrics, portfolio_drawdown,
+    portfolio_daily_series,
 )
 
 PDF_PATH = OUTPUT_DIR / "MPT_Indian_ETF_Detailed_Report.pdf"
@@ -182,10 +183,10 @@ mc_v     = mc_res['vols']
 mc_sr    = mc_res['sharpes']
 mc_w     = mc_res['weights']
 
-cum_g   = (1 + daily).cumprod() * 100
-port_sh = (1 + daily[available].dot(pd.Series(w_sh, index=available))).cumprod() * 100
-port_mv = (1 + daily[available].dot(pd.Series(w_mv, index=available))).cumprod() * 100
-port_eq = (1 + daily[available].dot(pd.Series(w_eq, index=available))).cumprod() * 100
+cum_g   = (1 + daily.fillna(0.0)).cumprod() * 100
+port_sh = (1 + portfolio_daily_series(w_sh, daily, available)).cumprod() * 100
+port_mv = (1 + portfolio_daily_series(w_mv, daily, available)).cumprod() * 100
+port_eq = (1 + portfolio_daily_series(w_eq, daily, available)).cumprod() * 100
 
 port_bm = None
 if benchmark_px is not None:

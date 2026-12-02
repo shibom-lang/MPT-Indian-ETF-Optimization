@@ -6,6 +6,8 @@
  * Fully compatible with Microsoft Excel, Apple Numbers, LibreOffice & Google Sheets.
  */
 
+import { computeLiveHybridModel, UNIVERSE } from './_hybridEngine.js';
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
@@ -20,132 +22,67 @@ export default async function handler(req, res) {
 
   const strategyKey = (query.strategy || 'maxsharpe').toLowerCase();
 
-  const ETF_META = {
-    'NIFTYBEES.NS': { short: 'NiftyBees', name: 'Nippon India Nifty 50 BeES', assetClass: 'Large Cap Equity', ltp: 289.60, beta: 1.00, divYield: 0.012 },
-    'JUNIORBEES.NS': { short: 'JuniorBees', name: 'Nippon India Nifty Next 50 BeES', assetClass: 'Next 50 Large-Mid', ltp: 742.10, beta: 1.15, divYield: 0.009 },
-    'BANKBEES.NS': { short: 'BankBees', name: 'Nippon India Nifty Bank BeES', assetClass: 'Banking & Financials', ltp: 54.10, beta: 1.28, divYield: 0.008 },
-    'MON100.NS': { short: 'Nasdaq100', name: 'Motilal Oswal Nasdaq 100 ETF', assetClass: 'US Tech & USD Hedge', ltp: 172.50, beta: 0.85, divYield: 0.005 },
-    'GOLDBEES.NS': { short: 'GoldBees', name: 'Nippon India ETF Gold BeES', assetClass: 'Physical Gold / Precious Metals', ltp: 68.45, beta: 0.05, divYield: 0.000 },
-    'SILVERBEES.NS': { short: 'SilverBees', name: 'Nippon India ETF Silver BeES', assetClass: 'Physical Silver Commodity', ltp: 96.20, beta: 0.35, divYield: 0.000 },
-    'GSEC10IETF.NS': { short: 'GSec10Yr', name: 'Nippon India ETF Nifty 10yr Benchmark G-Sec', assetClass: 'Sovereign Government Bonds', ltp: 104.80, beta: -0.05, divYield: 0.068 },
-    'LIQUIDBEES.NS': { short: 'LiquidBees', name: 'Nippon India ETF Liquid BeES', assetClass: 'Overnight Cash Equivalent', ltp: 1000.00, beta: 0.00, divYield: 0.064 }
-  };
-
-  // Try to fetch live LTP from Yahoo Finance with fallback
+  let model = null;
   try {
-    const liveResults = await Promise.all(
-      Object.keys(ETF_META).map(async (ticker) => {
-        try {
-          const resp = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${ticker}?interval=1d&range=2d`, {
-            headers: { 'User-Agent': 'Mozilla/5.0' },
-            signal: AbortSignal.timeout(1500)
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            const px = data.chart?.result?.[0]?.meta?.regularMarketPrice;
-            if (px && px > 0) ETF_META[ticker].ltp = px;
-          }
-        } catch (_) {}
-      })
-    );
+    model = await computeLiveHybridModel();
   } catch (_) {}
 
-  const STRATEGIES = {
+  const statsByShort = Object.fromEntries((model?.asset_stats || []).map(a => [a.short, a]));
+  const STRATEGIES = model?.portfolios || {
     maxsharpe: {
-      name: 'Max Sharpe Portfolio',
-      desc: 'Optimal risk-adjusted growth enforcing 45% regulatory single-asset cap',
-      expectedReturn: 0.2727,
-      volatility: 0.1857,
-      sharpe: 1.1023,
-      sortino: 1.3660,
-      maxDrawdown: -0.0395,
-      weights: {
-        'MON100.NS': 0.3773,
-        'GOLDBEES.NS': 0.3413,
-        'BANKBEES.NS': 0.1669,
-        'SILVERBEES.NS': 0.1146,
-        'NIFTYBEES.NS': 0.0000,
-        'JUNIORBEES.NS': 0.0000,
-        'GSEC10IETF.NS': 0.0000,
-        'LIQUIDBEES.NS': 0.0000
-      }
+      name: 'Max Sharpe',
+      metrics: { return: 20.78, vol: 12.73, sharpe: 1.0986 },
+      weights: { PharmaBees: 45, Nasdaq100: 32.49, BankBees: 11.28, GoldBees: 5.93, ITBees: 5.3 },
     },
     minvol: {
-      name: 'Min Volatility Portfolio',
-      desc: 'Capital preservation & drawdown protection with high fixed-income weighting',
-      expectedReturn: 0.0363,
-      volatility: 0.0347,
-      sharpe: -0.9130,
-      sortino: -1.4780,
-      maxDrawdown: -0.0172,
-      weights: {
-        'LIQUIDBEES.NS': 0.4500,
-        'GSEC10IETF.NS': 0.4139,
-        'NIFTYBEES.NS': 0.1039,
-        'GOLDBEES.NS': 0.0218,
-        'MON100.NS': 0.0104,
-        'BANKBEES.NS': 0.0000,
-        'SILVERBEES.NS': 0.0000,
-        'JUNIORBEES.NS': 0.0000
-      }
+      name: 'Min Volatility',
+      metrics: { return: 5.09, vol: 3.53, sharpe: -0.4848 },
+      weights: { LiquidBees: 45, GSec10Yr: 36.94, PharmaBees: 6.61, GoldBees: 4.56, NiftyBees: 3.0, ITBees: 1.79, Nasdaq100: 1.26, BankBees: 0.69, JuniorBees: 0.15 },
     },
     equal: {
-      name: 'Equal Weight Benchmark',
-      desc: 'Naive 12.5% per asset benchmark across all 8 liquid asset classes',
-      expectedReturn: 0.1679,
-      volatility: 0.1221,
-      sharpe: 0.8180,
-      sortino: 1.0150,
-      maxDrawdown: -0.0726,
-      weights: {
-        'NIFTYBEES.NS': 0.1250,
-        'JUNIORBEES.NS': 0.1250,
-        'BANKBEES.NS': 0.1250,
-        'MON100.NS': 0.1250,
-        'GOLDBEES.NS': 0.1250,
-        'SILVERBEES.NS': 0.1250,
-        'GSEC10IETF.NS': 0.1250,
-        'LIQUIDBEES.NS': 0.1250
-      }
-    }
+      name: 'Equal Weight',
+      metrics: { return: 12.34, vol: 10.23, sharpe: 0.5415 },
+      weights: Object.fromEntries(UNIVERSE.map(u => [u.short, Number((100 / UNIVERSE.length).toFixed(2))])),
+    },
   };
 
   const selectedStrat = STRATEGIES[strategyKey] || STRATEGIES.maxsharpe;
+  const stratWeights = selectedStrat.weights || {};
 
-  // Build allocation table with Option D integer whole-share logic
+  // Whole-share Demat execution ledger across all 11 NSE ETFs
   let totalInvested = 0;
-  const allocations = [];
-
-  for (const [ticker, weight] of Object.entries(selectedStrat.weights)) {
-    const meta = ETF_META[ticker] || { short: ticker, name: ticker, assetClass: 'ETF', ltp: 100, beta: 1, divYield: 0.01 };
+  const allocations = UNIVERSE.map((u) => {
+    const weight = (stratWeights[u.short] || 0) / 100;
+    const liveStat = statsByShort[u.short];
+    const ltp = liveStat?.ltp || u.fbPrice;
     const targetRupees = amount * weight;
-    const wholeShares = Math.floor(targetRupees / meta.ltp);
-    const actualInvested = wholeShares * meta.ltp;
+    const wholeShares = weight > 0 ? Math.floor(targetRupees / ltp) : 0;
+    const actualInvested = wholeShares * ltp;
     totalInvested += actualInvested;
 
-    allocations.push({
-      ticker: meta.short,
-      fullName: meta.name,
-      assetClass: meta.assetClass,
+    return {
+      ticker: u.short,
+      fullName: u.name,
+      assetClass: u.assetClass,
       weightTarget: weight,
-      ltp: meta.ltp,
+      ltp,
       shares: wholeShares,
       invested: actualInvested,
-      divYield: meta.divYield,
-      beta: meta.beta
-    });
-  }
+      divYield: u.divYield,
+      beta: u.beta,
+    };
+  }).filter(a => a.weightTarget > 0);
 
   const cashRemainder = amount - totalInvested;
-  const expR = selectedStrat.expectedReturn;
-  const vol = selectedStrat.volatility;
+  const expR = (selectedStrat.metrics?.return ?? 12.0) / 100;
+  const vol = (selectedStrat.metrics?.vol ?? 10.0) / 100;
+  const sharpeVal = selectedStrat.metrics?.sharpe ?? 0;
+  const weightedDivYield = totalInvested > 0
+    ? allocations.reduce((s, a) => s + a.invested * a.divYield, 0) / totalInvested
+    : 0;
 
-  // Generate 10-Year Projections
+  // Generate 10-Year Projections strictly compounding EXECUTED Demat capital + idle cash remainder
   const projections = [];
-  let curExp = amount;
-  let curOpt = amount;
-  let curCons = amount;
-
   for (let yr = 0; yr <= 10; yr++) {
     if (yr === 0) {
       projections.push({
@@ -155,23 +92,22 @@ export default async function handler(req, res) {
         optimistic: amount,
         conservative: amount,
         dividendIncome: 0,
-        annualGrowth: 0
+        annualGrowth: 0,
       });
     } else {
-      const expVal = amount * Math.pow(1 + expR, yr);
-      const optVal = amount * Math.pow(1 + expR + vol, yr);
-      const consVal = amount * Math.pow(Math.max(1.01, 1 + expR - vol), yr);
-      const divInc = expVal * 0.018; // ~1.8% portfolio aggregate cash dividend yield
-      const growth = expVal - (amount * Math.pow(1 + expR, yr - 1));
-
+      const investedExp = totalInvested * Math.pow(1 + expR, yr);
+      const expVal = investedExp + cashRemainder;
+      const optVal = totalInvested * Math.pow(1 + expR + vol, yr) + cashRemainder;
+      const consVal = totalInvested * Math.pow(Math.max(0.5, 1 + expR - vol), yr) + cashRemainder;
+      const prevExpVal = totalInvested * Math.pow(1 + expR, yr - 1) + cashRemainder;
       projections.push({
         year: yr,
         label: `End of Year ${yr}`,
         expected: expVal,
         optimistic: optVal,
         conservative: consVal,
-        dividendIncome: divInc,
-        annualGrowth: growth
+        dividendIncome: investedExp * weightedDivYield,
+        annualGrowth: expVal - prevExpVal,
       });
     }
   }
@@ -298,7 +234,7 @@ export default async function handler(req, res) {
     <Cell ss:MergeAcross="8" ss:StyleID="TitleStyle"><Data ss:Type="String">ETF OPTIMA — ${selectedStrat.name.toUpperCase()}</Data></Cell>
    </Row>
    <Row ss:Height="20">
-    <Cell ss:MergeAcross="8" ss:StyleID="SubTitleStyle"><Data ss:Type="String">Capital: ₹${amount.toLocaleString('en-IN')} | Target Expected Return: ${(expR * 100).toFixed(2)}% p.a. | Volatility: ${(vol * 100).toFixed(2)}% | Sharpe: ${selectedStrat.sharpe.toFixed(3)}</Data></Cell>
+    <Cell ss:MergeAcross="8" ss:StyleID="SubTitleStyle"><Data ss:Type="String">Capital: ₹${amount.toLocaleString('en-IN')} | Target Expected Return: ${(expR * 100).toFixed(2)}% p.a. | Volatility: ${(vol * 100).toFixed(2)}% | Sharpe: ${sharpeVal.toFixed(3)} | Hybrid Model (65% LT + 35% EWMA)</Data></Cell>
    </Row>
    <Row ss:Height="8"/>
 
@@ -432,7 +368,7 @@ export default async function handler(req, res) {
    <Row ss:Height="20">
     <Cell ss:StyleID="${textStyle}"><Data ss:Type="Number">${p.year}</Data></Cell>
     <Cell ss:StyleID="${currStyle}"><Data ss:Type="Number">${p.expected.toFixed(2)}</Data></Cell>
-    <Cell ss:StyleID="${zebra ? 'PercentZebra' : 'Percent'}"><Data ss:Type="Number">0.018</Data></Cell>
+    <Cell ss:StyleID="${zebra ? 'PercentZebra' : 'Percent'}"><Data ss:Type="Number">${weightedDivYield.toFixed(4)}</Data></Cell>
     <Cell ss:StyleID="${currStyle}"><Data ss:Type="Number">${p.dividendIncome.toFixed(2)}</Data></Cell>
     <Cell ss:StyleID="${currStyle}"><Data ss:Type="Number">${(p.dividendIncome / 12).toFixed(2)}</Data></Cell>
    </Row>`;
