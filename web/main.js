@@ -136,12 +136,33 @@ function formatIndianWords(num) {
 }
 
 // ─── TAB & AMOUNT CONTROLLERS ─────────────────────────────
+function updateSliderFill(val) {
+    const slider = document.getElementById('invest-slider');
+    if (!slider) return;
+    const min = parseFloat(slider.min) || 10000;
+    const max = parseFloat(slider.max) || 1000000;
+    const clamped = Math.min(Math.max(val, min), max);
+    const pct = ((clamped - min) / (max - min)) * 100;
+    slider.style.background = `linear-gradient(to right, var(--ft-navy) 0%, var(--ft-navy) ${pct.toFixed(1)}%, #E5D7C9 ${pct.toFixed(1)}%, #E5D7C9 100%)`;
+}
+
+function syncQuickButtons(val) {
+    document.querySelectorAll('.qa-btn').forEach(btn => {
+        const match = (btn.getAttribute('onclick') || '').match(/setAmount\((\d+)\)/);
+        if (match) {
+            btn.classList.toggle('active', Number(match[1]) === Number(val));
+        }
+    });
+}
+
 function setAmount(val) {
     const input = document.getElementById('invest-amount');
     const slider = document.getElementById('invest-slider');
     if (input) input.value = val;
     if (slider) slider.value = val;
     currentAmount = val;
+    updateSliderFill(val);
+    syncQuickButtons(val);
     renderCalculator();
 }
 
@@ -247,10 +268,16 @@ function renderStackBar(key) {
 
     container.innerHTML = `
         <div class="ft-stack-bar-wrap">
-            <div class="ft-stack-bar">${segs}</div>
+            <div class="ft-stack-bar is-entering">${segs}</div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;">${legend}</div>
         </div>
     `;
+    requestAnimationFrame(() => {
+        const bar = container.querySelector('.ft-stack-bar');
+        if (bar) {
+            requestAnimationFrame(() => bar.classList.remove('is-entering'));
+        }
+    });
 }
 
 function mountExecutionSchedule(key) {
@@ -598,7 +625,7 @@ async function loadLivePrices() {
             'PHARMABEES': 'PharmaBees'
         };
 
-        prices.forEach(item => {
+        prices.forEach((item, idx) => {
             if (item.price) {
                 const num = Number(item.price);
                 const cleanTicker = (item.ticker || '').toUpperCase().replace('.NS', '');
@@ -616,6 +643,7 @@ async function loadLivePrices() {
 
             const card = document.createElement('div');
             card.className = 'price-card';
+            card.style.setProperty('--enter-delay', `${Math.min(idx, 6) * 35}ms`);
             card.innerHTML = `
                 <h3>${item.name}</h3>
                 <span class="ticker">${item.ticker}</span>
@@ -711,6 +739,8 @@ function copyOrderBasket(key) {
 
 // ─── INITIALIZATION ──────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+    updateSliderFill(currentAmount);
+    syncQuickButtons(currentAmount);
     renderCalculator();
 
     const input = document.getElementById('invest-amount');
@@ -721,6 +751,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const val = parseFloat(input.value);
             if (val > 0) {
                 if (slider) slider.value = Math.min(Math.max(val, 10000), 1000000);
+                updateSliderFill(val);
+                syncQuickButtons(val);
                 renderCalculator();
             }
         });
@@ -731,6 +763,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const val = parseFloat(slider.value);
             if (input) input.value = val;
             currentAmount = val;
+            updateSliderFill(val);
+            syncQuickButtons(val);
             renderCalculator();
         });
     }

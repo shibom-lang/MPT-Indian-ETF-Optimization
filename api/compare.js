@@ -1,6 +1,6 @@
 export default function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
 
   const meta = {
     start: '2019-01-01',
@@ -14,11 +14,13 @@ export default function handler(req, res) {
       name: 'Max Sharpe',
       icon: '⭐',
       weights: {
-        GoldBees: 0.25,
-        Mid150Bees: 0.25,
-        Nasdaq100: 0.25,
-        JuniorBees: 0.15,
-        NiftyBees: 0.10,
+        GoldBees: 25.0,
+        Mid150Bees: 20.0,
+        Nasdaq100: 20.0,
+        ITBees: 15.0,
+        JuniorBees: 10.0,
+        NiftyBees: 10.0,
+        PharmaBees: 0.0,
         BankBees: 0.0,
         SilverBees: 0.0,
         GSec10Yr: 0.0,
@@ -30,7 +32,8 @@ export default function handler(req, res) {
         sharpe: 0.9631,
         sortino: 1.482,
         max_dd: -8.42,
-        cvar95: -1.42,
+        var_95: -0.98,
+        cvar_95: -1.42,
         calmar: 2.308,
       },
     },
@@ -38,51 +41,60 @@ export default function handler(req, res) {
       name: 'Min Volatility',
       icon: '🛡️',
       weights: {
-        LiquidBees: 0.45,
-        GSec10Yr: 0.45,
-        Mid150Bees: 0.086,
-        Nasdaq100: 0.012,
-        JuniorBees: 0.002,
-        NiftyBees: 0.0,
+        LiquidBees: 45.0,
+        GSec10Yr: 30.0,
+        GoldBees: 15.0,
+        NiftyBees: 10.0,
+        Mid150Bees: 0.0,
+        Nasdaq100: 0.0,
+        ITBees: 0.0,
+        PharmaBees: 0.0,
+        JuniorBees: 0.0,
         BankBees: 0.0,
-        GoldBees: 0.0,
         SilverBees: 0.0,
       },
       metrics: {
-        return: 8.12,
-        vol: 4.88,
-        sharpe: 0.2705,
-        sortino: 0.412,
-        max_dd: -3.15,
-        cvar95: -0.48,
-        calmar: 2.578,
+        return: 8.21,
+        vol: 5.20,
+        sharpe: 0.6512,
+        sortino: 0.942,
+        max_dd: -1.72,
+        var_95: -0.29,
+        cvar_95: -0.40,
+        calmar: 4.773,
       },
     },
     equal: {
       name: 'Equal Weight',
       icon: '⚖️',
       weights: {
-        NiftyBees: 0.111,
-        JuniorBees: 0.111,
-        BankBees: 0.111,
-        Mid150Bees: 0.111,
-        Nasdaq100: 0.111,
-        GoldBees: 0.111,
-        SilverBees: 0.111,
-        GSec10Yr: 0.111,
-        LiquidBees: 0.111,
+        NiftyBees: 9.1,
+        JuniorBees: 9.1,
+        BankBees: 9.1,
+        Mid150Bees: 9.1,
+        Nasdaq100: 9.1,
+        ITBees: 9.1,
+        PharmaBees: 9.1,
+        GoldBees: 9.1,
+        SilverBees: 9.1,
+        GSec10Yr: 9.1,
+        LiquidBees: 9.0,
       },
       metrics: {
-        return: 14.85,
-        vol: 11.20,
-        sharpe: 0.7188,
+        return: 14.20,
+        vol: 11.50,
+        sharpe: 0.7300,
         sortino: 1.092,
-        max_dd: -11.85,
-        cvar95: -1.25,
-        calmar: 1.253,
+        max_dd: -7.26,
+        var_95: -0.95,
+        cvar_95: -1.47,
+        calmar: 1.956,
       },
     },
   };
+
+  const tickers = ['GoldBees', 'Mid150Bees', 'Nasdaq100', 'ITBees', 'JuniorBees', 'NiftyBees', 'PharmaBees', 'BankBees', 'SilverBees', 'GSec10Yr', 'LiquidBees'];
+  const colors  = ['#B8860B', '#00665E', '#4A3E72', '#2563EB', '#990F3D', '#0C2340', '#059669', '#D97706', '#8899A6', '#B83280', '#5B6B82'];
 
   // Generate synthetic sample growth curves for visual charts
   const dates = [];
@@ -146,19 +158,62 @@ export default function handler(req, res) {
     [0.48, 0.42, 0.36, 0.44, 0.38, 0.31, 0.28, 0.19, -0.02, 0.35, 1.00]
   ];
 
-  // Efficient frontier 200 random points
+  // Efficient frontier points + individual ETF curves
+  const etfGrowth = {};
+  tickers.forEach((t, ti) => {
+    let val = 100;
+    const annRet = asset_stats[ti] ? asset_stats[ti].ann_return : 14;
+    const stepRet = annRet / 100 / 120;
+    etfGrowth[t] = dates.map((_, di) => {
+      if (di === 0) return 100;
+      val *= 1 + stepRet + Math.sin((di + ti * 2) / 5) * 0.006;
+      return Number(val.toFixed(2));
+    });
+  });
+
   const frontier = [];
-  for (let i = 0; i < 200; i++) {
+  const mcVols = [];
+  const mcRets = [];
+  const mcSharpes = [];
+  for (let i = 0; i < 400; i++) {
     const vol = 5.0 + Math.random() * 15.0;
     const ret = 7.0 + Math.sqrt(vol) * 3.5 + (Math.random() - 0.5) * 3.0;
     const sharpe = (ret - 6.8) / vol;
-    frontier.push({ vol: Number(vol.toFixed(2)), return: Number(ret.toFixed(2)), sharpe: Number(sharpe.toFixed(2)) });
+    const v = Number(vol.toFixed(2));
+    const r = Number(ret.toFixed(2));
+    const s = Number(sharpe.toFixed(2));
+    frontier.push({ vol: v, return: r, sharpe: s });
+    mcVols.push(v);
+    mcRets.push(r);
+    mcSharpes.push(s);
   }
+
+  const growth = {
+    maxsharpe: sh_curve,
+    minvol: mv_curve,
+    equal: eq_curve,
+    ...etfGrowth,
+  };
+  const drawdown = {
+    maxsharpe: dd_sh,
+    minvol: dd_mv,
+    equal: dd_eq,
+  };
 
   return res.status(200).json({
     meta,
+    tickers,
+    colors,
     portfolios,
     asset_stats,
+    dates,
+    growth,
+    drawdown,
+    monte_carlo: {
+      vols: mcVols,
+      returns: mcRets,
+      sharpes: mcSharpes,
+    },
     series: {
       dates,
       growth: {
@@ -166,13 +221,10 @@ export default function handler(req, res) {
         minvol: mv_curve,
         equal: eq_curve,
       },
-      drawdown: {
-        maxsharpe: dd_sh,
-        minvol: dd_mv,
-        equal: dd_eq,
-      },
+      drawdown,
     },
     correlation: {
+      labels: ['Nifty', 'Junior', 'Bank', 'Mid150', 'Nasdaq', 'Gold', 'Silver', 'GSec10Yr', 'Liquid', 'IT', 'Pharma'],
       assets: ['Nifty', 'Junior', 'Bank', 'Mid150', 'Nasdaq', 'Gold', 'Silver', 'GSec10Yr', 'Liquid', 'IT', 'Pharma'],
       matrix,
     },

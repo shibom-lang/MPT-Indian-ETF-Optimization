@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=20261203">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
@@ -48,9 +48,11 @@
             }
         }
         @media (max-width: 760px) {
-            .dash-header { padding: 0.85rem 1rem; flex-wrap: wrap; gap: 8px; }
-            .dash-header nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-            .dash-header nav a { margin-left: 0; font-size: 0.75rem; }
+            header.dash-header { padding: 0.75rem 1rem !important; flex-wrap: wrap; gap: 8px; }
+            .dash-header nav { display: flex; flex-wrap: wrap; gap: 8px 12px !important; align-items: center; width: 100%; }
+            .dash-header nav a { margin-left: 0; font-size: 0.72rem !important; display: inline-block !important; white-space: nowrap; }
+            .dash-main { padding: 1.25rem 1rem 3rem; max-width: 100%; overflow-x: clip; }
+            .dash-top-title { flex-basis: 100% !important; min-width: 0; }
         }
 
         .dash-main {
@@ -366,7 +368,7 @@
 
     <!-- Top bar: Title + Controls -->
     <div class="period-btns" style="margin-bottom:1.25rem;">
-        <div style="display:flex; flex-direction:column; gap:0.25rem; flex:1;">
+        <div class="dash-top-title" style="display:flex; flex-direction:column; gap:0.25rem; flex:1 1 260px;">
             <h2>Live Market Dashboard</h2>
             <p style="margin:0; font-size:0.85rem; color:var(--ft-text-muted);">National Stock Exchange (NSE) ETF Real-Time Tracker · Auto-refreshes every 60s</p>
         </div>

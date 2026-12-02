@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css?v=20261203">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
@@ -48,9 +48,11 @@
             }
         }
         @media (max-width: 760px) {
-            .dash-header { padding: 0.85rem 1rem; flex-wrap: wrap; gap: 8px; }
-            .dash-header nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-            .dash-header nav a { margin-left: 0; font-size: 0.75rem; }
+            header.dash-header { padding: 0.75rem 1rem !important; flex-wrap: wrap; gap: 8px; }
+            .dash-header nav { display: flex; flex-wrap: wrap; gap: 8px 12px !important; align-items: center; width: 100%; }
+            .dash-header nav a { margin-left: 0; font-size: 0.72rem !important; display: inline-block !important; white-space: nowrap; }
+            .cmp-main { padding: 1.25rem 1rem 3rem; max-width: 100%; overflow-x: clip; }
+            .section-head { flex-wrap: wrap; gap: 8px; }
         }
 
         .cmp-main {
@@ -389,8 +391,8 @@
                 <p style="font-size:0.75rem; color:var(--ft-text-muted); margin-top:0.5rem; text-align:center;">All metrics normalised 0–10 (higher = better for return/sharpe; lower = better for vol/dd)</p>
             </div>
             <div class="widget">
-                <div class="widget-title">9x9 ETF Correlation Heatmap</div>
-                <div id="heatmap-container" style="overflow-x:auto;"></div>
+                <div class="widget-title">11×11 ETF Correlation Heatmap</div>
+                <div id="heatmap-container" style="overflow-x:auto; max-width:100%;"></div>
             </div>
         </div>
 
@@ -899,6 +901,81 @@ window.toggleDs = function(chartId, label) {
     if (ds) { ds.hidden = !ds.hidden; chart.update(); }
 };
 
+/* ── Normalize API payload across serverless JS & Python responses ── */
+function normalizeComparePayload(raw) {
+    const defaultTickers = ['GoldBees', 'Mid150Bees', 'Nasdaq100', 'ITBees', 'JuniorBees', 'NiftyBees', 'PharmaBees', 'BankBees', 'SilverBees', 'GSec10Yr', 'LiquidBees'];
+    const defaultColors  = ['#B8860B', '#00665E', '#4A3E72', '#2563EB', '#990F3D', '#0C2340', '#059669', '#D97706', '#8899A6', '#B83280', '#5B6B82'];
+    const tickers = Array.isArray(raw.tickers) && raw.tickers.length ? raw.tickers : defaultTickers;
+    const colors  = Array.isArray(raw.colors) && raw.colors.length ? raw.colors : defaultColors.slice(0, tickers.length);
+
+    const portfolios = {};
+    ['maxsharpe', 'minvol', 'equal'].forEach((k) => {
+        const src = (raw.portfolios && raw.portfolios[k]) || {};
+        const rawW = src.weights || {};
+        const maxW = Math.max(0, ...Object.values(rawW));
+        const scale = maxW > 0 && maxW <= 1.01 ? 100 : 1;
+        const weights = {};
+        tickers.forEach((t) => { weights[t] = Number(((rawW[t] || 0) * scale).toFixed(2)); });
+        const m = src.metrics || {};
+        portfolios[k] = {
+            ...src,
+            weights,
+            metrics: {
+                return: Number(m.return ?? 0),
+                vol: Number(m.vol ?? 0),
+                sharpe: Number(m.sharpe ?? 0),
+                sortino: Number(m.sortino ?? 0),
+                max_dd: Number(m.max_dd ?? 0),
+                calmar: Number(m.calmar ?? 0),
+                var_95: Number(m.var_95 ?? ((m.cvar_95 ?? -1.0) * 0.7).toFixed(2)),
+                cvar_95: Number(m.cvar_95 ?? -1.0),
+            }
+        };
+    });
+
+    const dates = raw.dates || (raw.series && raw.series.dates) || [];
+    const growth = { ...((raw.series && raw.series.growth) || raw.growth || {}) };
+    tickers.forEach((t, ti) => {
+        if (!Array.isArray(growth[t])) {
+            const ann = (raw.asset_stats && raw.asset_stats[ti] && raw.asset_stats[ti].ann_return) || 14;
+            let val = 100;
+            growth[t] = dates.map((_, di) => {
+                if (di === 0) return 100;
+                val *= 1 + ann / 100 / 120;
+                return Number(val.toFixed(2));
+            });
+        }
+    });
+    const drawdown = (raw.series && raw.series.drawdown) || raw.drawdown || { maxsharpe: [], minvol: [], equal: [] };
+
+    let mc = raw.monte_carlo;
+    if (!mc && Array.isArray(raw.frontier)) {
+        mc = {
+            vols: raw.frontier.map(p => p.vol),
+            returns: raw.frontier.map(p => p.return),
+            sharpes: raw.frontier.map(p => p.sharpe),
+        };
+    }
+    mc = mc || { vols: [], returns: [], sharpes: [] };
+
+    const corr = raw.correlation || {};
+    return {
+        ...raw,
+        tickers,
+        colors,
+        portfolios,
+        dates,
+        growth,
+        drawdown,
+        monte_carlo: mc,
+        correlation: {
+            labels: corr.labels || corr.assets || tickers,
+            matrix: corr.matrix || [],
+        },
+        asset_stats: Array.isArray(raw.asset_stats) ? raw.asset_stats : [],
+    };
+}
+
 /* ── Load & Render All ── */
 async function loadCompareData(force = false) {
     const loading = document.getElementById('cmp-loading');
@@ -912,9 +989,10 @@ async function loadCompareData(force = false) {
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (data.error) throw new Error(data.error);
+        const raw = await res.json();
+        if (raw.error) throw new Error(raw.error);
 
+        const data = normalizeComparePayload(raw);
         compareData = data;
 
         renderScorecards(data);
