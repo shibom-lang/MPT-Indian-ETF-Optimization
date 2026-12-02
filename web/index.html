@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="light">
     <title>ETF Optima — Institutional Indian ETF Portfolio Optimizer</title>
     <meta name="description"
-        content="Institutional Modern Portfolio Theory engine for 8 major NSE ETF asset classes. Live prices, integer whole-share execution, zero cash drift, free vector PDF and Excel model.">
+        content="Institutional Modern Portfolio Theory engine for 11 major NSE ETF asset classes. Live prices, integer whole-share execution, zero cash drift, free vector PDF and Excel model.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -86,10 +86,45 @@
             max-width: 380px;
             width: 90%;
             box-shadow: 0 10px 30px rgba(12, 35, 64, 0.25);
+            transform-origin: center;
+            opacity: 0;
+            transform: scale(0.96);
+            transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out),
+                        overlay 220ms allow-discrete, display 220ms allow-discrete;
+        }
+        dialog#auth-modal[open] {
+            opacity: 1;
+            transform: scale(1);
+        }
+        @starting-style {
+            dialog#auth-modal[open] {
+                opacity: 0;
+                transform: scale(0.96);
+            }
         }
         dialog#auth-modal::backdrop {
             background: rgba(12, 35, 64, 0.45);
             backdrop-filter: blur(2px);
+            opacity: 0;
+            transition: opacity 220ms var(--ease-out),
+                        overlay 220ms allow-discrete, display 220ms allow-discrete;
+        }
+        dialog#auth-modal[open]::backdrop {
+            opacity: 1;
+        }
+        @starting-style {
+            dialog#auth-modal[open]::backdrop {
+                opacity: 0;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            dialog#auth-modal, dialog#auth-modal[open], dialog#auth-modal::backdrop {
+                transform: none;
+                transition: opacity 200ms ease, overlay 200ms allow-discrete, display 200ms allow-discrete;
+            }
+            @starting-style {
+                dialog#auth-modal[open] { transform: none; }
+            }
         }
         .modal-header {
             padding: 1rem 1.25rem;
@@ -135,7 +170,9 @@
             font-weight: 600;
             cursor: pointer;
             margin-top: 6px;
+            transition: transform 120ms var(--ease-out), background-color 160ms ease;
         }
+        .btn-submit-auth:active { transform: scale(0.97); }
         .btn-signin-nav {
             background: transparent;
             color: var(--ft-navy);
@@ -147,35 +184,18 @@
             cursor: pointer;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            transition: all 0.15s ease;
+            transition: transform 120ms var(--ease-out), background-color 160ms ease, color 160ms ease;
             display: inline-flex;
             align-items: center;
             gap: 5px;
         }
-        .btn-signin-nav:hover {
-            background: var(--ft-navy);
-            color: #FFFFFF;
-        }
-        .btn-google-signin {
-            width: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            background: #FFFFFF;
-            color: #3C4043;
-            border: 1px solid #DADCE0;
-            border-radius: var(--radius-xs);
-            padding: 10px 14px;
-            font-size: 13.5px;
-            font-weight: 600;
-            cursor: pointer;
-            box-shadow: 0 1px 3px rgba(60,64,67, 0.08);
-            transition: background-color 0.15s, box-shadow 0.15s;
-        }
-        .btn-google-signin:hover {
-            background: #F8FAFC;
-            box-shadow: 0 1px 4px rgba(60,64,67, 0.15);
+        .btn-signin-nav:active { transform: scale(0.97); }
+        @media (hover: hover) and (pointer: fine) {
+            .btn-submit-auth:hover { background: var(--primary-hover); }
+            .btn-signin-nav:hover {
+                background: var(--ft-navy);
+                color: #FFFFFF;
+            }
         }
         .auth-divider {
             display: flex;
@@ -299,15 +319,15 @@
                 <div class="hero-metrics-bar">
                     <div class="h-metric">
                         <div class="h-metric-label">Max Sharpe Return</div>
-                        <div class="h-metric-val">27.27% <span style="font-size:10px;color:var(--ft-green);">+20.47% α</span></div>
+                        <div class="h-metric-val">19.44% <span style="font-size:10px;color:var(--ft-green);">+12.64% α</span></div>
                     </div>
                     <div class="h-metric">
                         <div class="h-metric-label">Annual Volatility</div>
-                        <div class="h-metric-val">18.57% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span></div>
+                        <div class="h-metric-val">13.02% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span></div>
                     </div>
                     <div class="h-metric">
                         <div class="h-metric-label">Sharpe Ratio</div>
-                        <div class="h-metric-val">1.1023 <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span></div>
+                        <div class="h-metric-val">0.9631 <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span></div>
                     </div>
                     <div class="h-metric">
                         <div class="h-metric-label">95% Daily CVaR</div>
@@ -514,7 +534,7 @@
                         <div id="kpi-container-equal"></div>
 
                         <div class="alloc-description">
-                            <p><strong>Strategic Thesis:</strong> Naive 1/N allocation evenly split across all 9 liquid instruments. Serves as our empirical benchmark against modern algorithmic portfolio selection.</p>
+                            <p><strong>Strategic Thesis:</strong> Naive 1/N allocation evenly split across all 11 liquid instruments. Serves as our empirical benchmark against modern algorithmic portfolio selection.</p>
                         </div>
 
                         <div class="alloc-breakdown">
@@ -691,17 +711,17 @@
                             </ul>
                         </div>
                     </div>
-                    <div class="report-cta">
-                        <a id="generate-btn" href="/MPT_Indian_ETF_Detailed_Report.pdf" download="MPT_Indian_ETF_Detailed_Report.pdf" class="btn btn-primary glowing-btn" onclick="showGenerating(event)">
+                    <div class="report-cta" style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+                        <a id="generate-btn" href="/MPT_Indian_ETF_Detailed_Report.pdf" download="MPT_Indian_ETF_Detailed_Report.pdf" class="btn btn-primary" onclick="showGenerating(event)">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                             Download Vector PDF (10-Page)
                         </a>
-                        <a href="#" class="cta-btn secondary-btn" id="excel-btn" onclick="downloadExcel(event)" style="margin-left: 10px; background: #0C2340; color: white;">
+                        <a href="#" class="btn btn-secondary" id="excel-btn" onclick="downloadExcel(event)">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                             Download Excel Model (.xlsx)
                         </a>
 
-                        <div id="generating-msg" class="generating-msg" style="display:none;margin-top:10px;">
+                        <div id="generating-msg" class="generating-msg" style="display:none;flex-basis:100%;margin-top:6px;">
                             <div class="spinner"></div>
                             <span>Retrieving vector report from serverless store…</span>
                         </div>

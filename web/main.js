@@ -160,17 +160,21 @@ function switchTab(tab) {
 
 function toggleQuantDrawer(key) {
     const body = document.getElementById(`quant-drawer-body-${key}`);
+    const head = body ? body.previousElementSibling : null;
     const toggleText = document.getElementById(`quant-drawer-toggle-${key}`);
     if (body) {
-        body.classList.toggle('open');
+        const isOpen = body.classList.toggle('open');
+        if (head) head.classList.toggle('open', isOpen);
         if (toggleText) {
-            toggleText.textContent = body.classList.contains('open') ? '▲ COLLAPSE' : '▼ EXPAND QUANT TELEMETRY';
+            toggleText.textContent = isOpen ? '▲ COLLAPSE' : '▼ EXPAND QUANT TELEMETRY';
         }
     }
 }
 
-// ─── CALCULATOR RENDERING ENGINE (OPTION D DEPTH) ─────────
-function renderCalculator() {
+// ─── CALCULATOR RENDERING ENGINE (IN-PLACE DOM PATCHING) ───
+const mountedTabs = new Set();
+
+function renderCalculator(keys = [currentTab]) {
     const input = document.getElementById('invest-amount');
     const amount = parseFloat(input ? input.value : 0) || 100000;
     currentAmount = amount;
@@ -178,12 +182,18 @@ function renderCalculator() {
     const wordsEl = document.getElementById('amount-in-words');
     if (wordsEl) wordsEl.textContent = formatIndianWords(amount);
 
-    Object.keys(PORTFOLIOS).forEach(key => {
-        renderKpiCards(key);
-        renderStackBar(key);
-        renderOptionDExecutionTable(key, amount);
-        renderBars(key, amount);
-        renderProjections(key, amount);
+    keys.forEach(key => {
+        if (!mountedTabs.has(key)) {
+            renderKpiCards(key);
+            renderStackBar(key);
+            mountExecutionSchedule(key);
+            mountBars(key);
+            mountProjections(key);
+            mountedTabs.add(key);
+        }
+        patchExecutionSchedule(key, amount);
+        patchBars(key, amount);
+        patchProjections(key, amount);
     });
 }
 
@@ -243,29 +253,17 @@ function renderStackBar(key) {
     `;
 }
 
-function renderOptionDExecutionTable(key, capital) {
+function mountExecutionSchedule(key) {
     const p = PORTFOLIOS[key];
     const container = document.getElementById(`execution-schedule-${key}`);
     if (!container) return;
 
-    let totalInvested = 0;
     const nonZero = p.allocations.filter(a => a.pct > 0);
 
-    // Desktop Table Rows
-    const tableRows = nonZero.map(asset => {
-        const targetRupees = capital * asset.pct;
+    const tableRows = nonZero.map((asset, idx) => {
         const cleanTicker = (asset.ticker || '').toUpperCase().replace('.NS', '');
-        const ltp = ETF_PRICES[asset.name] || ETF_PRICES[cleanTicker] || ETF_PRICES[asset.ticker] || 100.0;
-        const units = Math.floor(targetRupees / ltp);
-        const actualValue = units * ltp;
-        const diff = actualValue - targetRupees;
-        totalInvested += actualValue;
-
-        const diffCls = diff >= 0 ? 'text-green' : 'text-muted';
-        const diffSign = diff >= 0 ? '+' : '';
-
         return `
-            <tr>
+            <tr data-exec-row="${key}-${idx}">
                 <td>
                     <span class="asset-pill">
                         <span class="asset-color-dot" style="background: ${asset.color}"></span>
@@ -273,64 +271,50 @@ function renderOptionDExecutionTable(key, capital) {
                         <span class="exec-card-ticker">NSE: ${cleanTicker}</span>
                     </span>
                 </td>
-                <td class="num">${fmtCurrencyExact(ltp)}</td>
+                <td class="num" data-slot="ltp"></td>
                 <td class="num">${(asset.pct * 100).toFixed(1)}%</td>
-                <td class="num"><strong>${units.toLocaleString('en-IN')}</strong></td>
-                <td class="num"><strong>${fmtCurrencyExact(actualValue)}</strong></td>
-                <td class="num ${diffCls}">${diffSign}${fmtCurrencyExact(diff)}</td>
+                <td class="num"><strong data-slot="units"></strong></td>
+                <td class="num"><strong data-slot="actual"></strong></td>
+                <td class="num" data-slot="diff"></td>
             </tr>
         `;
     }).join('');
 
-    // Mobile Order Cards (Recalculate accurately without double counting totalInvested)
-    const cardRows = nonZero.map(asset => {
-        const targetRupees = capital * asset.pct;
+    const cardRows = nonZero.map((asset, idx) => {
         const cleanTicker = (asset.ticker || '').toUpperCase().replace('.NS', '');
-        const ltp = ETF_PRICES[asset.name] || ETF_PRICES[cleanTicker] || ETF_PRICES[asset.ticker] || 100.0;
-        const units = Math.floor(targetRupees / ltp);
-        const actualValue = units * ltp;
-        const diff = actualValue - targetRupees;
-
-        const diffCls = diff >= 0 ? 'text-green' : 'text-muted';
-        const diffSign = diff >= 0 ? '+' : '';
-
         return `
-            <div class="exec-card">
+            <div class="exec-card" data-exec-card="${key}-${idx}">
                 <div class="exec-card-head">
                     <div class="exec-card-asset">
                         <span class="asset-color-dot" style="background: ${asset.color}"></span>
                         <span class="exec-card-name">${asset.name}</span>
                         <span class="exec-card-ticker">NSE: ${cleanTicker}</span>
                     </div>
-                    <div class="exec-card-ltp">${fmtCurrencyExact(ltp)}</div>
+                    <div class="exec-card-ltp" data-slot="ltp"></div>
                 </div>
                 
                 <div class="exec-card-bar-wrap">
-                    <div class="exec-card-bar" style="width: ${(asset.pct * 100).toFixed(1)}%; background: ${asset.color};"></div>
+                    <div class="exec-card-bar" style="transform: scaleX(${asset.pct.toFixed(3)}); background: ${asset.color};"></div>
                 </div>
 
                 <div class="exec-card-body">
                     <div class="exec-card-stat">
                         <span class="stat-meta">Units to Buy</span>
-                        <span class="stat-number"><strong>${units.toLocaleString('en-IN')}</strong> Shares</span>
+                        <span class="stat-number"><strong data-slot="units"></strong> Shares</span>
                     </div>
                     <div class="exec-card-stat" style="text-align: right;">
                         <span class="stat-meta">Allocated Value</span>
-                        <span class="stat-number"><strong>${fmtCurrencyExact(actualValue)}</strong></span>
+                        <span class="stat-number"><strong data-slot="actual"></strong></span>
                     </div>
                 </div>
                 
                 <div class="exec-card-foot">
                     <span>Target Weight: <strong>${(asset.pct * 100).toFixed(1)}%</strong></span>
-                    <span class="${diffCls}">Variance: ${diffSign}${fmtCurrencyExact(diff)}</span>
+                    <span data-slot="diff"></span>
                 </div>
             </div>
         `;
     }).join('');
-
-    const cashRemainder = capital - totalInvested;
-    const trackingDrift = Math.abs((totalInvested - capital) / capital * 100).toFixed(2);
-    const efficiency = ((totalInvested / capital) * 100).toFixed(2);
 
     container.innerHTML = `
         <div class="execution-container">
@@ -369,8 +353,8 @@ function renderOptionDExecutionTable(key, capital) {
                             <td class="num">—</td>
                             <td class="num">100.0%</td>
                             <td class="num">—</td>
-                            <td class="num text-navy"><strong>${fmtCurrencyExact(totalInvested)}</strong></td>
-                            <td class="num text-muted">Drift: ${trackingDrift}%</td>
+                            <td class="num text-navy"><strong data-summary="${key}-invested"></strong></td>
+                            <td class="num text-muted" data-summary="${key}-drift"></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -381,19 +365,19 @@ function renderOptionDExecutionTable(key, capital) {
                 <div class="exec-summary-grid">
                     <div class="summary-item">
                         <div class="summary-label">Total Capital</div>
-                        <div class="summary-val">${fmtCurrencyExact(capital)}</div>
+                        <div class="summary-val" data-summary="${key}-capital"></div>
                     </div>
                     <div class="summary-item">
                         <div class="summary-label">Capital Invested</div>
-                        <div class="summary-val text-navy">${fmtCurrencyExact(totalInvested)}</div>
+                        <div class="summary-val text-navy" data-summary="${key}-card-invested"></div>
                     </div>
                     <div class="summary-item">
                         <div class="summary-label">Cash Remainder</div>
-                        <div class="summary-val text-green">${fmtCurrencyExact(cashRemainder)}</div>
+                        <div class="summary-val text-green" data-summary="${key}-cash"></div>
                     </div>
                     <div class="summary-item">
                         <div class="summary-label">Floor Efficiency</div>
-                        <div class="summary-val">${efficiency}%</div>
+                        <div class="summary-val" data-summary="${key}-eff"></div>
                     </div>
                 </div>
                 <div class="exec-summary-action">
@@ -401,7 +385,7 @@ function renderOptionDExecutionTable(key, capital) {
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                         Copy Demat Order Basket
                     </button>
-                    <span id="copy-toast-${key}" class="copy-toast" style="display:none;">✓ Basket copied! Ready to paste into Zerodha Kite / Groww</span>
+                    <span id="copy-toast-${key}" class="copy-toast" role="status" aria-live="polite">✓ Basket copied! Ready to paste into Zerodha Kite / Groww</span>
                 </div>
             </div>
 
@@ -412,30 +396,32 @@ function renderOptionDExecutionTable(key, capital) {
                     <span id="quant-drawer-toggle-${key}" style="color: var(--ft-navy); font-family: 'JetBrains Mono', monospace;">▼ EXPAND QUANT TELEMETRY</span>
                 </div>
                 <div class="quant-drawer-body" id="quant-drawer-body-${key}">
-                    <div class="quant-telemetry-grid">
-                        <div class="quant-tele-box">
-                            <div class="quant-tele-label">Optimizer Engine</div>
-                            <div class="quant-tele-val">${p.solver}</div>
-                        </div>
-                        <div class="quant-tele-box">
-                            <div class="quant-tele-label">Convergence Status</div>
-                            <div class="quant-tele-val text-green">${p.iterations}</div>
-                        </div>
-                        <div class="quant-tele-box">
-                            <div class="quant-tele-label">Covariance Regularization</div>
-                            <div class="quant-tele-val">${p.shrinkage}</div>
-                        </div>
-                        <div class="quant-tele-box">
-                            <div class="quant-tele-label">Conditional VaR (95% Daily)</div>
-                            <div class="quant-tele-val text-red">${(p.cvar95 * 100).toFixed(2)}% (Expected Shortfall)</div>
-                        </div>
-                        <div class="quant-tele-box">
-                            <div class="quant-tele-label">Stress Scenario: COVID-19 Shock</div>
-                            <div class="quant-tele-val text-red">${p.stressCovid}</div>
-                        </div>
-                        <div class="quant-tele-box">
-                            <div class="quant-tele-label">Stress Scenario: 2022 Rate Hikes</div>
-                            <div class="quant-tele-val text-green">${p.stressFed}</div>
+                    <div class="quant-drawer-inner">
+                        <div class="quant-telemetry-grid">
+                            <div class="quant-tele-box">
+                                <div class="quant-tele-label">Optimizer Engine</div>
+                                <div class="quant-tele-val">${p.solver}</div>
+                            </div>
+                            <div class="quant-tele-box">
+                                <div class="quant-tele-label">Convergence Status</div>
+                                <div class="quant-tele-val text-green">${p.iterations}</div>
+                            </div>
+                            <div class="quant-tele-box">
+                                <div class="quant-tele-label">Covariance Regularization</div>
+                                <div class="quant-tele-val">${p.shrinkage}</div>
+                            </div>
+                            <div class="quant-tele-box">
+                                <div class="quant-tele-label">Conditional VaR (95% Daily)</div>
+                                <div class="quant-tele-val text-red">${(p.cvar95 * 100).toFixed(2)}% (Expected Shortfall)</div>
+                            </div>
+                            <div class="quant-tele-box">
+                                <div class="quant-tele-label">Stress Scenario: COVID-19 Shock</div>
+                                <div class="quant-tele-val text-red">${p.stressCovid}</div>
+                            </div>
+                            <div class="quant-tele-box">
+                                <div class="quant-tele-label">Stress Scenario: 2022 Rate Hikes</div>
+                                <div class="quant-tele-val text-green">${p.stressFed}</div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -444,17 +430,75 @@ function renderOptionDExecutionTable(key, capital) {
     `;
 }
 
-function renderBars(key, amount) {
+function patchExecutionSchedule(key, capital) {
+    const p = PORTFOLIOS[key];
+    const container = document.getElementById(`execution-schedule-${key}`);
+    if (!container) return;
+
+    let totalInvested = 0;
+    const nonZero = p.allocations.filter(a => a.pct > 0);
+
+    nonZero.forEach((asset, idx) => {
+        const targetRupees = capital * asset.pct;
+        const cleanTicker = (asset.ticker || '').toUpperCase().replace('.NS', '');
+        const ltp = ETF_PRICES[asset.name] || ETF_PRICES[cleanTicker] || ETF_PRICES[asset.ticker] || 100.0;
+        const units = Math.floor(targetRupees / ltp);
+        const actualValue = units * ltp;
+        const diff = actualValue - targetRupees;
+        totalInvested += actualValue;
+
+        const diffCls = diff >= 0 ? 'text-green' : 'text-muted';
+        const diffSign = diff >= 0 ? '+' : '';
+        const ltpStr = fmtCurrencyExact(ltp);
+        const unitsStr = units.toLocaleString('en-IN');
+        const actualStr = fmtCurrencyExact(actualValue);
+        const diffStr = `${diffSign}${fmtCurrencyExact(diff)}`;
+
+        const row = container.querySelector(`[data-exec-row="${key}-${idx}"]`);
+        if (row) {
+            row.querySelector('[data-slot="ltp"]').textContent = ltpStr;
+            row.querySelector('[data-slot="units"]').textContent = unitsStr;
+            row.querySelector('[data-slot="actual"]').textContent = actualStr;
+            const diffEl = row.querySelector('[data-slot="diff"]');
+            diffEl.className = `num ${diffCls}`;
+            diffEl.textContent = diffStr;
+        }
+
+        const card = container.querySelector(`[data-exec-card="${key}-${idx}"]`);
+        if (card) {
+            card.querySelector('[data-slot="ltp"]').textContent = ltpStr;
+            card.querySelector('[data-slot="units"]').textContent = unitsStr;
+            card.querySelector('[data-slot="actual"]').textContent = actualStr;
+            const cardDiffEl = card.querySelector('[data-slot="diff"]');
+            cardDiffEl.className = diffCls;
+            cardDiffEl.textContent = `Variance: ${diffStr}`;
+        }
+    });
+
+    const cashRemainder = capital - totalInvested;
+    const trackingDrift = Math.abs((totalInvested - capital) / capital * 100).toFixed(2);
+    const efficiency = ((totalInvested / capital) * 100).toFixed(2);
+
+    const setSummary = (slot, txt) => {
+        const el = container.querySelector(`[data-summary="${key}-${slot}"]`);
+        if (el) el.textContent = txt;
+    };
+    setSummary('invested', fmtCurrencyExact(totalInvested));
+    setSummary('drift', `Drift: ${trackingDrift}%`);
+    setSummary('capital', fmtCurrencyExact(capital));
+    setSummary('card-invested', fmtCurrencyExact(totalInvested));
+    setSummary('cash', fmtCurrencyExact(cashRemainder));
+    setSummary('eff', `${efficiency}%`);
+}
+
+function mountBars(key) {
     const p = PORTFOLIOS[key];
     const container = document.getElementById(`bars-${key}`);
     if (!container) return;
 
     container.innerHTML = '';
-
-    p.allocations.forEach(asset => {
-        const rupees = amount * asset.pct;
+    p.allocations.forEach((asset, idx) => {
         const isZero = asset.pct === 0;
-
         const row = document.createElement('div');
         row.className = 'alloc-bar-row' + (isZero ? ' alloc-zero' : '');
         row.innerHTML = `
@@ -467,33 +511,56 @@ function renderBars(key, amount) {
                 </div>
             </div>
             <span class="alloc-bar-pct">${isZero ? '0%' : (asset.pct * 100).toFixed(1) + '%'}</span>
-            <span class="alloc-bar-amount">${isZero ? '—' : fmtINR(rupees)}</span>
+            <span class="alloc-bar-amount" data-bar-amount="${key}-${idx}"></span>
         `;
         container.appendChild(row);
     });
 }
 
-function renderProjections(key, amount) {
+function patchBars(key, amount) {
     const p = PORTFOLIOS[key];
+    const container = document.getElementById(`bars-${key}`);
+    if (!container) return;
+
+    p.allocations.forEach((asset, idx) => {
+        const el = container.querySelector(`[data-bar-amount="${key}-${idx}"]`);
+        if (el) {
+            el.textContent = asset.pct === 0 ? '—' : fmtINR(amount * asset.pct);
+        }
+    });
+}
+
+function mountProjections(key) {
     const container = document.getElementById(`proj-${key}`);
     if (!container) return;
 
     container.innerHTML = '';
     const years = [1, 3, 5, 10, 15];
-
     years.forEach(yr => {
-        const projected = compoundGrow(amount, p.returnRate, yr);
-        const gain = projected - amount;
-        const gainPct = ((projected / amount - 1) * 100).toFixed(0);
-
         const card = document.createElement('div');
         card.className = 'proj-card';
         card.innerHTML = `
             <div class="proj-year">${yr} Year${yr > 1 ? 's' : ''}</div>
-            <div class="proj-value">${fmtINR(projected)}</div>
-            <div class="proj-gain">+${fmtINR(gain)} (+${gainPct}%)</div>
+            <div class="proj-value" data-proj-val="${key}-${yr}"></div>
+            <div class="proj-gain" data-proj-gain="${key}-${yr}"></div>
         `;
         container.appendChild(card);
+    });
+}
+
+function patchProjections(key, amount) {
+    const p = PORTFOLIOS[key];
+    const container = document.getElementById(`proj-${key}`);
+    if (!container) return;
+
+    [1, 3, 5, 10, 15].forEach(yr => {
+        const projected = compoundGrow(amount, p.returnRate, yr);
+        const gain = projected - amount;
+        const gainPct = ((projected / amount - 1) * 100).toFixed(0);
+        const valEl = container.querySelector(`[data-proj-val="${key}-${yr}"]`);
+        const gainEl = container.querySelector(`[data-proj-gain="${key}-${yr}"]`);
+        if (valEl) valEl.textContent = fmtINR(projected);
+        if (gainEl) gainEl.textContent = `+${fmtINR(gain)} (+${gainPct}%)`;
     });
 }
 
@@ -560,8 +627,8 @@ async function loadLivePrices() {
             grid.appendChild(card);
         });
 
-        // Re-render execution schedule with fresh live prices
-        renderCalculator();
+        // Re-render all mounted calculator tabs with fresh live prices
+        renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
 
     } catch (err) {
         let msg = 'Could not load live prices.';
@@ -584,17 +651,18 @@ function showGenerating(e) {
     const msg = document.getElementById('generating-msg');
     if (!btn || !msg) return;
 
-    btn.textContent = '⏳ Compiling Institutional Report…';
-    btn.style.opacity = '0.7';
+    const originalHtml = btn.innerHTML;
+    btn.textContent = 'Retrieving Vector PDF…';
+    btn.style.opacity = '0.75';
     btn.style.pointerEvents = 'none';
     msg.style.display = 'flex';
 
     setTimeout(() => {
-        btn.textContent = '📄 Generate My Live Report (PDF)';
+        btn.innerHTML = originalHtml;
         btn.style.opacity = '1';
         btn.style.pointerEvents = 'auto';
         msg.style.display = 'none';
-    }, 90000);
+    }, 3500);
 }
 
 // ─── ORDER BASKET CLIPBOARD COPY ──────────────────────────
@@ -629,8 +697,11 @@ function copyOrderBasket(key) {
     navigator.clipboard.writeText(lines.join('\n')).then(() => {
         const toast = document.getElementById(`copy-toast-${key}`);
         if (toast) {
-            toast.style.display = 'inline-block';
-            setTimeout(() => { toast.style.display = 'none'; }, 3500);
+            clearTimeout(toast._hideTimer);
+            toast.classList.add('is-visible');
+            toast._hideTimer = setTimeout(() => {
+                toast.classList.remove('is-visible');
+            }, 3200);
         }
     }).catch(err => {
         console.error('Clipboard copy failed:', err);

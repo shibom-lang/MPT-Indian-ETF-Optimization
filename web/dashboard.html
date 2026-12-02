@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="light">
     <title>ETF Optima — Financial Times Live Market Dashboard</title>
     <meta name="description" content="Real-time Indian ETF price dashboard with live charts, portfolio tracker, and quantitative analytics.">
@@ -35,11 +35,22 @@
             margin-left: 1.5rem; font-size: 0.88rem; font-weight: 600;
             text-transform: uppercase; letter-spacing: 0.04em;
             padding-bottom: 3px; border-bottom: 2px solid transparent;
-            transition: all 0.2s;
+            transition: color 180ms ease, border-color 180ms ease;
         }
-        .dash-header nav a:hover, .dash-header nav a.active {
+        .dash-header nav a.active {
             color: var(--ft-navy);
             border-bottom-color: var(--ft-navy);
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .dash-header nav a:hover {
+                color: var(--ft-navy);
+                border-bottom-color: var(--ft-navy);
+            }
+        }
+        @media (max-width: 760px) {
+            .dash-header { padding: 0.85rem 1rem; flex-wrap: wrap; gap: 8px; }
+            .dash-header nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+            .dash-header nav a { margin-left: 0; font-size: 0.75rem; }
         }
 
         .dash-main {
@@ -85,9 +96,14 @@
             border-radius: 3px; background: var(--ft-paper-card);
             color: var(--ft-navy); font-size: 0.8rem; font-weight: 700;
             font-family: 'JetBrains Mono', monospace;
-            cursor: pointer; transition: all 0.15s;
+            cursor: pointer;
+            transition: transform 120ms var(--ease-out), background-color 160ms ease, border-color 160ms ease;
+            user-select: none; -webkit-user-select: none;
         }
-        .p-btn:hover { background: #EBDCCD; border-color: var(--ft-navy); }
+        .p-btn:active { transform: scale(0.97); }
+        @media (hover: hover) and (pointer: fine) {
+            .p-btn:hover { background: #EBDCCD; border-color: var(--ft-navy); }
+        }
         .p-btn.active {
             background: var(--ft-navy); border-color: var(--ft-navy);
             color: var(--ft-paper); font-weight: 800;
@@ -120,9 +136,11 @@
             border: 1px solid var(--ft-border);
             border-radius: var(--radius-sm); padding: 1.35rem 1.5rem;
             box-shadow: 0 2px 6px rgba(12, 35, 64, 0.04);
-            transition: border-color 0.2s;
+            transition: border-color 160ms ease;
         }
-        .widget:hover { border-color: var(--ft-navy); }
+        @media (hover: hover) and (pointer: fine) {
+            .widget:hover { border-color: var(--ft-navy); }
+        }
         .widget-title {
             font-family: 'Newsreader', Georgia, serif;
             font-size: 1.15rem; font-weight: 700;
@@ -182,9 +200,13 @@
             border-radius: 3px; border: 1px solid var(--ft-border-subtle);
             background: var(--ft-paper-elevated);
             font-weight: 600;
-            transition: all 0.15s;
+            transition: transform 120ms var(--ease-out), border-color 160ms ease, background-color 160ms ease;
+            user-select: none; -webkit-user-select: none;
         }
-        .legend-item:hover { border-color: var(--ft-navy); background: #FAF0E6; }
+        .legend-item:active { transform: scale(0.97); }
+        @media (hover: hover) and (pointer: fine) {
+            .legend-item:hover { border-color: var(--ft-navy); background: #FAF0E6; }
+        }
         .legend-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
 
         /* ── Stats Table ── */
@@ -224,7 +246,11 @@
             flex: 1; height: 10px; background: #E8DCCF;
             border-radius: 2px; overflow: hidden; border: 1px solid var(--ft-border);
         }
-        .port-alloc-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+        .port-alloc-fill {
+            width: 100%; height: 100%; border-radius: 2px;
+            transform-origin: left center;
+            transition: transform 220ms var(--ease-out);
+        }
         .port-alloc-pct {
             width: 45px; text-align: right; color: var(--ft-navy); font-size: 0.8rem;
             font-family: 'JetBrains Mono', monospace; font-weight: 700; font-variant-numeric: tabular-nums;
@@ -235,8 +261,11 @@
             border: 1px solid var(--ft-border);
             border-radius: 3px; background: var(--ft-paper-elevated);
             color: var(--ft-navy-soft); font-size: 0.78rem; font-weight: 700;
-            cursor: pointer; text-align: center; transition: all 0.15s;
+            cursor: pointer; text-align: center;
+            transition: transform 120ms var(--ease-out), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+            user-select: none; -webkit-user-select: none;
         }
+        .port-tab:active { transform: scale(0.97); }
         .port-tab.active {
             background: var(--ft-navy); border-color: var(--ft-navy); color: var(--ft-paper);
         }
@@ -248,8 +277,8 @@
             height: 14px; border-radius: 3px; overflow: hidden;
             display: flex; margin-bottom: 0.5rem; border: 1px solid var(--ft-border);
         }
-        .breadth-green { background: var(--ft-green); transition: width 0.5s ease; }
-        .breadth-red   { background: var(--ft-claret); transition: width 0.5s ease; }
+        .breadth-green { background: var(--ft-green); }
+        .breadth-red   { background: var(--ft-claret); }
         .breadth-labels {
             display: flex; justify-content: space-between; font-size: 0.75rem;
             font-family: 'JetBrains Mono', monospace; font-weight: 700;
@@ -294,9 +323,19 @@
             background: var(--ft-paper-card); border: 1px solid var(--ft-border);
             border-radius: 3px; padding: 0.35rem 0.85rem;
             color: var(--ft-navy); font-size: 0.78rem; font-weight: 700;
-            cursor: pointer; transition: all 0.15s; margin-left: 0.5rem;
+            cursor: pointer; margin-left: 0.5rem;
+            transition: transform 120ms var(--ease-out), background-color 160ms ease, border-color 160ms ease;
         }
-        .refresh-btn:hover { background: #EBDCCD; border-color: var(--ft-navy); }
+        .refresh-btn:active { transform: scale(0.97); }
+        @media (hover: hover) and (pointer: fine) {
+            .refresh-btn:hover { background: #EBDCCD; border-color: var(--ft-navy); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .ticker-tape { overflow-x: auto; }
+            .ticker-inner { animation: none !important; }
+            .p-btn:active, .port-tab:active, .refresh-btn:active, .legend-item:active { transform: none; }
+            .port-alloc-fill { transition: none; }
+        }
 
         .market-status {
             display: inline-flex; align-items: center; gap: 0.4rem;
@@ -386,10 +425,7 @@
                 <div id="port-metrics-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;"></div>
             </div>
             <div style="margin-top:1.25rem;">
-                <a href="/compare.html" style="display:block; text-align:center; padding:0.65rem;
-                   background:var(--ft-navy); border:1px solid var(--ft-navy);
-                   border-radius:3px; color:var(--ft-paper); text-decoration:none; font-size:0.82rem;
-                   font-weight:700; transition:all .2s;">
+                <a href="/compare.html" class="btn btn-primary" style="display:block; text-align:center; padding:0.65rem; font-size:0.82rem;">
                     Full Compare Dashboard &amp; Heatmap →
                 </a>
             </div>
@@ -803,7 +839,7 @@ function showPortTab(key) {
                     <span class="etf-dot-sm" style="background:${a.color}"></span>${a.name}
                 </div>
                 <div class="port-alloc-track">
-                    <div class="port-alloc-fill" style="width:${a.pct}%; background:${a.color};"></div>
+                    <div class="port-alloc-fill" style="transform:scaleX(${(a.pct / 100).toFixed(3)}); background:${a.color};"></div>
                 </div>
                 <div class="port-alloc-pct">${a.pct.toFixed(1)}%</div>
             </div>
