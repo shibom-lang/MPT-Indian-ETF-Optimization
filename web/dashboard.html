@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css?v=20261203b">
+    <link rel="stylesheet" href="/style.css?v=20261203c">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
@@ -67,15 +67,22 @@
             border-radius: var(--radius-sm); overflow: hidden;
             padding: 0.65rem 0; margin-bottom: 1.5rem;
             position: relative;
+            -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
         }
         .ticker-inner {
-            display: flex; gap: 3rem;
-            animation: ticker 30s linear infinite;
+            display: flex; width: max-content;
+            animation: ticker 36s linear infinite;
+            will-change: transform;
             white-space: nowrap;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .ticker-tape:hover .ticker-inner { animation-play-state: paused; }
         }
         @keyframes ticker { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
         .ticker-item {
             display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.82rem;
+            padding-right: 2.75rem; flex-shrink: 0;
             font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums;
         }
         .ticker-name { font-weight: 700; color: var(--ft-navy); }
@@ -360,7 +367,7 @@
         <a href="/dashboard.html" class="active">Live Dashboard</a>
         <a href="/compare.html">Compare</a>
         <a href="/#calculator">Calculator</a>
-        <a href="/#report-section" style="background:var(--ft-navy); color:var(--ft-paper); padding:0.35rem 0.85rem; border-radius:3px; border-bottom:none;">📄 Report</a>
+        <a href="/#report-section" style="background:var(--ft-navy); color:var(--ft-paper); padding:0.35rem 0.85rem; border-radius:3px; border-bottom:none;">Report</a>
     </nav>
 </header>
 
@@ -374,7 +381,7 @@
         </div>
         <div id="market-status" class="market-status ms-closed"><span class="ms-dot"></span> Checking…</div>
         <div id="refresh-info" class="refresh-badge"><span class="refresh-dot"></span> <span id="last-refresh">Loading…</span></div>
-        <button class="refresh-btn" onclick="refreshAll()">🔄 Refresh</button>
+        <button class="refresh-btn" onclick="refreshAll()">Refresh</button>
     </div>
 
     <!-- Ticker Tape (Auto-scrolling) -->
@@ -903,9 +910,9 @@ async function fetchHistory() {
         if (kpiGrid) {
             kpiGrid.innerHTML = `
                 <div style="grid-column:1/-1; text-align:center; padding:2rem; color:var(--ft-claret); background:var(--ft-paper-card); border:1px solid var(--ft-border); border-radius:4px;">
-                    <p style="font-weight:700; margin-bottom: 4px;">⚠️ Could not load market data.</p>
+                    <p style="font-weight:700; margin-bottom: 4px;">Could not load market data.</p>
                     <p style="font-size:0.8rem; color:var(--ft-text-muted);">NSE trading hours: Mon–Fri 9:15 AM – 3:30 PM IST.</p>
-                    <button onclick="fetchHistory()" class="btn btn-secondary" style="margin-top:0.75rem; padding:0.4rem 1rem;">🔄 Retry</button>
+                    <button onclick="fetchHistory()" class="btn btn-secondary" style="margin-top:0.75rem; padding:0.4rem 1rem;">Retry</button>
                 </div>`;
         }
     }

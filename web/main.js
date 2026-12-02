@@ -665,9 +665,9 @@ async function loadLivePrices() {
 
         grid.innerHTML = `
             <div style="grid-column:1/-1; text-align:center; padding:1.5rem; color:var(--ft-claret); background:var(--ft-paper-card); border:1px solid var(--ft-border); border-radius:4px;">
-                <p style="font-weight:700; margin-bottom: 4px;">⚠️ ${msg}</p>
+                <p style="font-weight:700; margin-bottom: 4px;">${msg}</p>
                 <p style="font-size:0.8rem; color:var(--ft-text-muted);">Displaying historical reference close prices for calculation.</p>
-                <button onclick="loadLivePrices()" class="btn btn-secondary" style="margin-top:0.75rem; padding: 0.4rem 1rem;">🔄 Retry Live Feed</button>
+                <button onclick="loadLivePrices()" class="btn btn-secondary" style="margin-top:0.75rem; padding: 0.4rem 1rem;">Retry Live Feed</button>
             </div>
         `;
     }

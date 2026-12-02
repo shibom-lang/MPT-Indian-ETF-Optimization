@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/style.css?v=20261203b">
+    <link rel="stylesheet" href="/style.css?v=20261203c">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
@@ -299,7 +299,7 @@
         <a href="/dashboard.html">Live Dashboard</a>
         <a href="/compare.html" class="active">Compare</a>
         <a href="/#calculator">Calculator</a>
-        <a href="/#report-section" style="background:var(--ft-navy); color:var(--ft-paper); padding:0.35rem 0.85rem; border-radius:3px; border-bottom:none;">📄 Report</a>
+        <a href="/#report-section" style="background:var(--ft-navy); color:var(--ft-paper); padding:0.35rem 0.85rem; border-radius:3px; border-bottom:none;">Report</a>
     </nav>
 </header>
 
@@ -339,9 +339,9 @@
                     <thead>
                         <tr>
                             <th>Quantitative Metric</th>
-                            <th style="color:var(--ft-gold);">★ Max Sharpe</th>
-                            <th style="color:var(--ft-green);">🛡️ Min Volatility</th>
-                            <th style="color:var(--ft-navy);">⚖️ Equal Weight</th>
+                            <th style="color:var(--ft-gold);">Max Sharpe</th>
+                            <th style="color:var(--ft-green);">Min Volatility</th>
+                            <th style="color:var(--ft-navy);">Equal Weight</th>
                         </tr>
                     </thead>
                     <tbody id="cmp-tbody"></tbody>
@@ -416,14 +416,14 @@
         <!-- Regenerate Note -->
         <div class="regen-note">
             <span>Market simulation and portfolio weights are calculated live using the latest daily price matrix from the NSE.</span>
-            <button class="regen-btn" onclick="loadCompareData(true)">🔄 Force Live Re-optimization</button>
+            <button class="regen-btn" onclick="loadCompareData(true)">Force Live Re-optimization</button>
         </div>
 
         <!-- Disclaimer -->
         <div style="margin-top:1.5rem; padding:1rem 1.5rem; background:var(--ft-paper-card);
                     border:1px solid var(--ft-border); border-radius:3px;
                     font-size:0.78rem; color:var(--ft-text-muted); line-height:1.6;">
-            ⚠️ <strong style="color:var(--ft-navy);">Financial Times Quantitative Disclosure:</strong>
+            <strong style="color:var(--ft-navy);">Financial Times Quantitative Disclosure:</strong>
             Analysis is computed with historical trading daily returns (2019 to present). Past performance is not indicative of future returns. Educational research under NISM Research Analyst Series 15. Risk-free benchmark: 6.80% p.a. (RBI 91D / 10-Yr G-Sec).
         </div>
     </div>
@@ -502,7 +502,7 @@ function renderScorecards(data) {
 
         return `
         <div class="scorecard ${classes[key]}">
-            ${isWinner ? '<span class="sc-winner-badge">★ Recommended</span>' : ''}
+            ${isWinner ? '<span class="sc-winner-badge">Recommended</span>' : ''}
             <span class="sc-badge ${badges[key]}">${p.name}</span>
             <div class="sc-title">${p.name}</div>
             <div class="sc-subtitle">${subtitles[key]}</div>
@@ -587,9 +587,9 @@ function renderCompareTable(data) {
 function buildGrowthDatasets(data) {
     const all = [];
     const portMap = {
-        maxsharpe: { label: '★ Max Sharpe',    color: '#0C2340', width: 2.8, dash: [] },
-        minvol:    { label: '🛡️ Min Volatility', color: '#00665E', width: 2.5, dash: [] },
-        equal:     { label: '⚖️ Equal Weight',   color: '#990F3D', width: 2, dash: [4,3] },
+        maxsharpe: { label: 'Max Sharpe',    color: '#0C2340', width: 2.8, dash: [] },
+        minvol:    { label: 'Min Volatility', color: '#00665E', width: 2.5, dash: [] },
+        equal:     { label: 'Equal Weight',   color: '#990F3D', width: 2, dash: [4,3] },
     };
     const etfKeys = data.tickers;
 
@@ -653,9 +653,9 @@ window.setGrowthView = function(v) {
 function renderDrawdownChart(data) {
     const labels = data.dates;
     const portMap = {
-        maxsharpe: { label: '★ Max Sharpe',    color: '#0C2340' },
-        minvol:    { label: '🛡️ Min Volatility', color: '#00665E' },
-        equal:     { label: '⚖️ Equal Weight',   color: '#990F3D' },
+        maxsharpe: { label: 'Max Sharpe',    color: '#0C2340' },
+        minvol:    { label: 'Min Volatility', color: '#00665E' },
+        equal:     { label: 'Equal Weight',   color: '#990F3D' },
     };
     const datasets = Object.entries(portMap).map(([key, cfg]) => ({
         label: cfg.label, data: data.drawdown[key],
@@ -704,9 +704,9 @@ function renderEFChart(data) {
     };
 
     const portPoints = [
-        { key: 'maxsharpe', label: '★ Max Sharpe',    color: '#0C2340', radius: 10, style: 'star' },
-        { key: 'minvol',    label: '🛡️ Min Vol',        color: '#00665E', radius: 9,  style: 'rect' },
-        { key: 'equal',     label: '⚖️ Equal',          color: '#990F3D', radius: 8,  style: 'triangle' },
+        { key: 'maxsharpe', label: 'Max Sharpe',    color: '#0C2340', radius: 10, style: 'star' },
+        { key: 'minvol',    label: 'Min Vol',        color: '#00665E', radius: 9,  style: 'rect' },
+        { key: 'equal',     label: 'Equal',          color: '#990F3D', radius: 8,  style: 'triangle' },
     ].map(p => ({
         label: p.label,
         data: [{ x: data.portfolios[p.key].metrics.vol, y: data.portfolios[p.key].metrics.return }],
@@ -757,9 +757,9 @@ function renderRadarChart(data) {
     const labels = ['Return', 'Low Volatility', 'Sharpe', 'Low Drawdown', 'Sortino'];
 
     const portCfgs = [
-        { key: 'maxsharpe', label: '★ Max Sharpe',    color: '#0C2340', idx: 0 },
-        { key: 'minvol',    label: '🛡️ Min Volatility', color: '#00665E', idx: 1 },
-        { key: 'equal',     label: '⚖️ Equal Weight',   color: '#990F3D', idx: 2 },
+        { key: 'maxsharpe', label: 'Max Sharpe',    color: '#0C2340', idx: 0 },
+        { key: 'minvol',    label: 'Min Volatility', color: '#00665E', idx: 1 },
+        { key: 'equal',     label: 'Equal Weight',   color: '#990F3D', idx: 2 },
     ];
 
     const datasets = portCfgs.map(p => ({
@@ -811,8 +811,8 @@ function renderHeatmap(data) {
     }
 
     const shortLbl = l => l.replace('Bees', '').replace('GSec10Yr', 'GSec10');
-    const size = n >= 10 ? 44 : 48;
-    const rowLblW = 64;
+    const size = n >= 10 ? 40 : 48;
+    const rowLblW = 58;
     const totalW = rowLblW + n * size + n * 3;
     const html = `
         <div style="display:grid; grid-template-columns: ${rowLblW}px repeat(${n}, ${size}px); gap:3px; min-width:${totalW}px; align-items:center; justify-content:start; font-size:0.68rem;">
@@ -838,7 +838,7 @@ function renderWeightChart(data) {
     const colors  = data.colors;
     const ports   = data.portfolios;
     const keys    = ['maxsharpe', 'minvol', 'equal'];
-    const labels  = { maxsharpe: '★ Max Sharpe', minvol: '🛡️ Min Vol', equal: '⚖️ Equal Weight' };
+    const labels  = { maxsharpe: 'Max Sharpe', minvol: 'Min Vol', equal: 'Equal Weight' };
 
     const datasets = tickers.map((t, i) => ({
         label: t,
@@ -1021,12 +1021,12 @@ async function loadCompareData(force = false) {
         if (loading) {
             loading.innerHTML = `
                 <div style="text-align:center; color:var(--ft-claret);">
-                    <p style="font-weight:700; margin-bottom:0.5rem; font-size:1.1rem;">⚠️ Analysis temporary delay: ${err.message}</p>
+                    <p style="font-weight:700; margin-bottom:0.5rem; font-size:1.1rem;">Analysis temporary delay: ${err.message}</p>
                     <p style="font-size:0.82rem; color:var(--ft-text-muted); margin-bottom:1.5rem;">
                         Serverless optimizer is warming up. Please wait 15 seconds and retry.
                     </p>
                     <button onclick="loadCompareData()" class="btn btn-primary" style="padding:0.5rem 1.4rem;">
-                        🔄 Retry Analysis
+                        Retry Analysis
                     </button>
                 </div>`;
         }
