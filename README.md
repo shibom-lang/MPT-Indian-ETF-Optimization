@@ -4,7 +4,7 @@
 [![Neon Postgres](https://img.shields.io/badge/Neon-Serverless%20Postgres-00E599?style=for-the-badge&logo=postgresql&logoColor=black)](https://neon.tech)
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
-[![Pytest 29 Passed](https://img.shields.io/badge/Pytest-29%20Passed-green?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![Pytest 31 Passed](https://img.shields.io/badge/Pytest-31%20Passed-green?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
 **Live Production Terminal:** [https://web-six-zeta-72.vercel.app](https://web-six-zeta-72.vercel.app)  
@@ -19,8 +19,8 @@
 Unlike generic robo-advisors that output theoretical fractional percentages or generic "AI-slop" card decks, ETF Optima combines:
 1. **Financial Times Editorial Design System:** Bespoke newsprint aesthetic (`#FFF1E5`), Oxford Navy typography (`#0C2340`), Claret drawdown accents (`#990F3D`), and monospaced tabular numerals (`JetBrains Mono`).
 2.**Execution Depth:** Instant integer whole-share calculation ($\lfloor \text{Allocation} / \text{LTP} \rfloor$), rupee cash remainders, allocation drift tracking, and single-click broker order slips.
-3. **Institutional Quantitative Telemetry:** Ledoit-Wolf analytical covariance shrinkage, SLSQP quadratic optimization, CVaR 95% tail-risk, Sortino, Calmar, and historical stress testing (COVID-19 2020 crash, 2022 Fed rate tightening).
-4. **Neon Serverless PostgreSQL:** Multi-tenant relational schema with Row-Level Security (RLS), connection pooling via `@neondatabase/serverless` over stateless HTTP pipelining, and sub-10ms query execution.
+3. **3-Layer Hybrid Quantitative Telemetry:** Blends a 65% multi-year structural anchor with 35% EWMA regime dynamics (`126d` return half-life, `63d` covariance half-life), Ledoit-Wolf analytical covariance shrinkage (`δ = 0.15`), SLSQP quadratic optimization, dynamic RBI 91-Day T-Bill risk-free rate (`rbi.org.in`), CVaR 95% tail-risk, Sortino, Calmar, and historical stress testing.
+4. **Neon Serverless PostgreSQL & Neon Auth:** Built-in Google OAuth + Email/Password authentication (`neon_auth.*`), multi-tenant relational schema (`public.profiles`, `public.portfolios`, `public.portfolio_holdings`, `public.etf_universe`, `public.backtest_runs`), and connection pooling via `@neondatabase/serverless`.
 
 ---
 
@@ -38,14 +38,16 @@ flowchart TD
     subgraph Edge ["Vercel Serverless Edge (Node.js 20+)"]
         API_P["/api/prices (Yahoo Finance Chart API v8)"]
         API_H["/api/history (Multi-Horizon Return/Drawdown Engine)"]
-        API_C["/api/compare (SLSQP Frontier & Correlation Matrix)"]
+        API_C["/api/compare (3-Layer Hybrid SLSQP & 11x11 Correlation)"]
+        API_X["/api/excel (Multi-Sheet .xlsx Financial Model)"]
+        API_AUTH["/api/auth (Neon Managed Auth Proxy: Google + Email)"]
         API_DB["/api/portfolios (Neon Serverless Postgres Gateway)"]
     end
 
     subgraph Database ["Neon Serverless PostgreSQL"]
         NEON_POOL["Neon Connection Pooler (WebSocket / HTTP)"]
-        TBL_UNI["public.etf_universe (9 NSE Instruments)"]
-        TBL_PORT["public.portfolios (User Models)"]
+        TBL_UNI["public.etf_universe (11 Active NSE Instruments)"]
+        TBL_PORT["public.portfolios (Authenticated User Models)"]
         TBL_HOLD["public.portfolio_holdings (Constrained Weights)"]
         TBL_BT["public.backtest_runs (CVaR & Distribution Snapshots)"]
     end
@@ -94,9 +96,9 @@ $$\max_{\mathbf{w}} \quad \frac{\mathbf{w}^T \boldsymbol{\mu} - R_f}{\sqrt{\math
 $$\text{subject to} \quad \sum_{i=1}^N w_i = 1, \quad 0 \le w_i \le 0.45 \quad \forall i$$
 
 Where:
-* $\boldsymbol{\mu}$: Annualized geometric mean return vector ($252$ trading days).
-* $\boldsymbol{\Sigma}$: Ledoit-Wolf shrinkage regularized covariance matrix.
-* $R_f = 6.80\%$: Current RBI 91-Day Treasury Bill benchmark yield.
+* $\boldsymbol{\mu}_{\text{hybrid}} = 0.65\,\boldsymbol{\mu}_{\text{LT}} + 0.35\,\boldsymbol{\mu}_{\text{EWMA}}$: Hybrid annualized return blending multi-year anchor ($65\%$) and 126-day half-life EWMA signal ($35\%$).
+* $\boldsymbol{\Sigma}_{\text{hybrid}} = 0.65\,\boldsymbol{\Sigma}_{\text{shrunk}} + 0.35\,\boldsymbol{\Sigma}_{\text{EWMA}}$: Hybrid covariance blending Ledoit-Wolf shrinkage ($\delta = 0.15$) and 63-day half-life EWMA clustering.
+* $R_f$: Live **RBI 91-Day Treasury Bill** cut-off yield fetched dynamically from `rbi.org.in` (`6.11%` as of Dec 2, 2026).
 * $w_i \le 0.45$: Regulatory single-asset concentration cap preventing over-leveraging into any single instrument.
 
 ### 2. Minimum Volatility Portfolio
@@ -111,7 +113,7 @@ $$\text{CVaR}_\alpha(\mathbf{w}) = \mathbb{E} \left[ R_p \mid R_p \le \text{VaR}
 
 ---
 
-## 🌐 Curated 9-ETF Universe (NSE India)
+## 🌐 Curated 11-ETF Universe (NSE India)
 
 | Ticker | Asset Class | Benchmark | Role in Asset Allocation |
 | :--- | :--- | :--- | :--- |
@@ -119,10 +121,12 @@ $$\text{CVaR}_\alpha(\mathbf{w}) = \mathbb{E} \left[ R_p \mid R_p \le \text{VaR}
 | **`JUNIORBEES.NS`** | Next 50 Equity | Nifty Next 50 Index | Mid/large-cap alpha generation |
 | **`MID150BEES.NS`** | Mid-Cap Equity | Nifty Midcap 150 | High-beta compounding factor |
 | **`BANKBEES.NS`** | Financial Sector | Nifty Bank Index | High-liquidity structural banking play |
+| **`ITBEES.NS`** | Technology Sector | Nifty IT Index | Indian IT & export earnings exposure |
+| **`PHARMABEES.NS`** | Healthcare Sector | Nifty Pharma Index | Defensive domestic & global pharma |
 | **`MON100.NS`** | US Technology | Nasdaq 100 Index | Currency hedge & global tech exposure |
 | **`GOLDBEES.NS`** | Precious Metals | Domestic Gold Spot | Non-correlated inflationary hedge |
 | **`SILVERBEES.NS`** | Industrial Metals | Domestic Silver Spot | High-beta commodity diversification |
-| **`LTGILTBEES.NS`** | Sovereign Debt | 8-13 Yr G-Sec Index | Duration-matched risk-free ballast |
+| **`GSEC10IETF.NS`** | Sovereign Debt | Nifty 10 Yr G-Sec Index | Duration-matched sovereign ballast |
 | **`LIQUIDBEES.NS`** | Cash Equivalent | Overnight Call Rate | Zero-volatility cash floor & dividend sweep |
 
 ---
@@ -147,10 +151,14 @@ ETF Optima supports multi-user portfolio tracking and backtest snapshot archivin
 ```
 .
 ├── api/                                  # Root Vercel Edge Serverless Handlers (Pure Node.js)
-│   ├── compare.js                        # SLSQP Frontier & 9x9 Heatmap API
+│   ├── _auth.js                          # Neon Auth Session & Profile Helpers
+│   ├── _hybridEngine.js                  # 3-Layer Hybrid EWMA+Shrinkage Engine & Live RBI Rf
+│   ├── auth.js                           # Neon Managed Auth Proxy (Google OAuth + Email)
+│   ├── compare.js                        # Hybrid SLSQP Frontier & 11x11 Heatmap API
 │   ├── db.js                             # Neon Postgres HTTP Client
+│   ├── excel.js                          # Multi-Sheet .xlsx Financial Model Generator
 │   ├── history.js                        # Multi-Horizon Return & Drawdown Service
-│   ├── portfolios.js                     # Portfolio CRUD & Catalog API
+│   ├── portfolios.js                     # Authenticated Portfolio CRUD & Catalog API
 │   └── prices.js                         # Real-Time Yahoo Finance Ingestion
 ├── docs/                                 # Architectural Documentation & Schemas
 │   ├── database/
@@ -158,17 +166,19 @@ ETF Optima supports multi-user portfolio tracking and backtest snapshot archivin
 │   │   └── schema.sql                    # Production PostgreSQL DDL & Seed Script
 │   └── generate_docs.py                  # HTML Documentation Generator
 ├── notebooks/                            # Quantitative Research Lab
-│   ├── 01_exploratory_analysis.ipynb     # Initial ETF Return Distributions
-│   └── v-02_interactive_analysis.ipynb   # Interactive MPT Lab
+│   ├── 01_exploratory_analysis.ipynb     # Original v1 Exploratory Notebook (Preserved)
+│   ├── v-02_exploratory_analysis.ipynb   # Hybrid 11-ETF Summary Notebook
+│   └── v-02_interactive_analysis.ipynb   # Interactive 11-ETF Hybrid MPT Lab
 ├── src/                                  # Offline Quantitative Modeling Core
-│   ├── api_python/                       # Legacy Python API Archive
-│   ├── mpt_core.py                       # SciPy SLSQP Solver & Ledoit-Wolf Shrinkage
-│   ├── mpt_detailed_report.py            # Local Vector PDF Generator
-│   ├── mpt_indian_etf_analysis.py        # Chart Generation Utility
-│   └── mpt_stress_testing.py             # Historical Crash Backtester
-├── tests/                                # Automated Testing Suite
-│   ├── test_optimizer.py                 # 21 Pytest Optimization Unit Tests
-│   └── test_schema_syntax.py             # 4 Pytest PostgreSQL DDL Tests
+│   ├── api_python/                       # Python API Reference Modules
+│   ├── mpt_core.py                       # SciPy SLSQP Solver, Hybrid EWMA, Live RBI Rf
+│   ├── mpt_detailed_report.py            # 10-Page Institutional Vector PDF Generator
+│   ├── mpt_indian_etf_analysis.py        # Chart & A4 Dashboard Utility
+│   └── mpt_white_pdf.py                  # Single-Page White PDF Generator
+├── tests/                                # Automated Testing Suite (31 Pytest Tests)
+│   ├── test_optimizer.py                 # Hybrid & SLSQP Optimization Unit Tests
+│   ├── test_report_generation.py         # PDF Asset & Parameter Checks
+│   └── test_schema_syntax.py             # PostgreSQL DDL & Seed Tests
 ├── web/                                  # Vite Frontend Application
 │   ├── api/                              # Local Vite API Mirror
 │   ├── public/                           # Static Assets (Reports, Icons)
@@ -210,7 +220,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-core.txt pytest
 
-# Execute all 25 unit tests
+# Execute all 31 unit tests
 pytest tests/ -v
 ```
 
