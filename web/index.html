@@ -225,6 +225,94 @@
             color: var(--ft-green);
             text-align: center;
         }
+        .auth-toast.is-error { color: #990F3D; }
+        .auth-mode-switch {
+            margin-top: 10px;
+            font-size: 12px;
+            color: var(--ft-text-muted);
+            text-align: center;
+        }
+        .auth-mode-switch button {
+            background: none;
+            border: none;
+            color: var(--ft-navy);
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: underline;
+            font-size: 12px;
+        }
+        .portfolio-save-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background: var(--ft-paper-card);
+            border: 1px solid var(--ft-border);
+            border-radius: var(--radius-sm);
+            padding: 10px 14px;
+            margin: 0.9rem 0 1.1rem;
+        }
+        .portfolio-save-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            flex: 1;
+            min-width: 240px;
+        }
+        .portfolio-name-input {
+            flex: 1;
+            min-width: 170px;
+            padding: 7px 10px;
+            border: 1px solid var(--ft-border);
+            border-radius: var(--radius-xs);
+            font-size: 12.5px;
+            background: #FFFFFF;
+            color: var(--ft-text);
+        }
+        .btn-save-portfolio {
+            background: var(--ft-navy);
+            color: #FFFFFF;
+            border: 1px solid var(--ft-navy);
+            border-radius: var(--radius-xs);
+            padding: 7px 13px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .btn-save-portfolio:hover { opacity: 0.92; }
+        .save-portfolio-status {
+            font-size: 12px;
+            color: var(--ft-text-muted);
+        }
+        .saved-portfolios-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 1rem;
+        }
+        .saved-portfolio-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #FFFFFF;
+            border: 1px solid var(--ft-border);
+            border-radius: var(--radius-xs);
+            padding: 5px 10px;
+            font-size: 12px;
+        }
+        .saved-portfolio-chip button {
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 0;
+        }
+        .saved-load-btn { color: var(--ft-navy); text-decoration: underline; }
+        .saved-del-btn { color: #990F3D; }
         /* Modern 4-Step Process Rail */
         .method-rail {
             display: grid;
@@ -288,10 +376,11 @@
                     <a href="#live-market">Live Prices</a>
                     <a href="/dashboard.html">Live Board</a>
                     <a href="/compare.html">Compare</a>
-                    <button class="btn-signin-nav" onclick="document.getElementById('auth-modal').showModal()">
+                    <button id="nav-auth-btn" class="btn-signin-nav" onclick="openAuthModal()">
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                        Sign In
+                        <span id="nav-auth-label">Sign In</span>
                     </button>
+                    <button id="nav-signout-btn" class="btn-signin-nav" style="display:none;border-color:var(--ft-border-subtle);color:var(--ft-text-muted);" onclick="handleSignOut()">Sign Out</button>
                     <a href="#report-section" class="nav-cta">Get Report</a>
                 </nav>
             </div>
@@ -477,6 +566,15 @@
                         <button class="tab-btn" id="tab-minvol" onclick="switchTab('minvol')">Min Volatility</button>
                         <button class="tab-btn" id="tab-equal" onclick="switchTab('equal')">Equal Weight</button>
                     </div>
+
+                    <div class="portfolio-save-bar">
+                        <div class="portfolio-save-controls">
+                            <input type="text" id="save-portfolio-name" class="portfolio-name-input" placeholder="Name this portfolio (e.g. Core Retirement)" maxlength="80">
+                            <button id="save-portfolio-btn" class="btn-save-portfolio" onclick="saveCurrentPortfolio()">Save Portfolio</button>
+                        </div>
+                        <span id="save-portfolio-status" class="save-portfolio-status">Sign in to save &amp; reload portfolios in Neon Postgres.</span>
+                    </div>
+                    <div id="saved-portfolios-list" class="saved-portfolios-strip" style="display:none;"></div>
 
                     <!-- MAX SHARPE ALLOCATION -->
                     <div id="alloc-maxsharpe" class="alloc-panel active">
@@ -737,17 +835,17 @@
         </section>
     </main>
 
-    <!-- SIGN-IN DIALOG MODAL (GOOGLE SIGN-IN) -->
+    <!-- SIGN-IN DIALOG MODAL (GOOGLE & EMAIL AUTH) -->
     <dialog id="auth-modal">
         <div class="modal-header">
-            <h3 style="font-family:'Newsreader',serif;font-size:1.15rem;font-weight:700;color:var(--ft-navy);">Sign In to ETF Optima</h3>
+            <h3 id="auth-modal-title" style="font-family:'Newsreader',serif;font-size:1.15rem;font-weight:700;color:var(--ft-navy);">Sign In to ETF Optima</h3>
             <button onclick="document.getElementById('auth-modal').close()" style="background:none;border:none;cursor:pointer;font-size:18px;color:var(--ft-navy);">&times;</button>
         </div>
         <div class="modal-body">
-            <p style="font-size:12.5px;color:var(--ft-text-muted);margin-bottom:14px;">Sign in to save your custom portfolio splits, sync backtests, and track rebalancing triggers in Neon Serverless PostgreSQL.</p>
-            
+            <p style="font-size:12.5px;color:var(--ft-text-muted);margin-bottom:14px;">Sign in or create a free account to save portfolios and reload allocations across devices in Neon Serverless PostgreSQL.</p>
+
             <!-- Google Sign-In Button -->
-            <button class="btn-google-signin" onclick="handleGoogleSignIn()">
+            <button id="google-signin-btn" class="btn-google-signin" onclick="handleGoogleSignIn()">
                 <svg width="18" height="18" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.04h3.88c2.27-2.09 3.665-5.17 3.665-9.14z"/>
                     <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.04c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.27v3.13C3.25 21.31 7.31 24 12 24z"/>
@@ -761,11 +859,23 @@
                 <span>or continue with email</span>
             </div>
 
-            <div class="auth-field">
-                <label>Work Email</label>
-                <input type="email" id="auth-email-input" class="auth-input" placeholder="analyst@firm.com">
+            <div class="auth-field" id="auth-name-field" style="display:none;">
+                <label>Full Name</label>
+                <input type="text" id="auth-name-input" class="auth-input" placeholder="Surajit Das">
             </div>
-            <button class="btn-submit-auth" onclick="handleEmailSignIn()">Send Magic Link</button>
+            <div class="auth-field">
+                <label>Email</label>
+                <input type="email" id="auth-email-input" class="auth-input" placeholder="you@example.com">
+            </div>
+            <div class="auth-field">
+                <label>Password</label>
+                <input type="password" id="auth-password-input" class="auth-input" placeholder="Minimum 8 characters">
+            </div>
+            <button id="auth-submit-btn" class="btn-submit-auth" onclick="handleEmailAuth()">Sign In</button>
+            <div class="auth-mode-switch">
+                <span id="auth-mode-prompt">New user?</span>
+                <button type="button" id="auth-mode-toggle" onclick="toggleAuthMode()">Create free account</button>
+            </div>
             <div id="auth-toast" class="auth-toast" style="display:none;"></div>
         </div>
     </dialog>

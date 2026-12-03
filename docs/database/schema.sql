@@ -144,9 +144,10 @@ INSERT INTO public.etf_universe (ticker, name, asset_class, expense_ratio, bench
 ('MID150BEES.NS', 'Nippon India Nifty Midcap 150 BeES', 'Mid Cap Equity', 0.20, 'Nifty Midcap 150 Index'),
 ('BANKBEES.NS', 'Nippon India Nifty Bank BeES', 'Sectoral Banking', 0.16, 'Nifty Bank Index'),
 ('ITBEES.NS', 'Nippon India Nifty IT BeES', 'Sectoral Technology', 0.22, 'Nifty IT Index'),
+('PHARMABEES.NS', 'Nippon India Nifty Pharma BeES', 'Sectoral Pharma', 0.21, 'Nifty Pharma Index'),
 ('MON100.NS', 'Motilal Oswal Nasdaq 100 ETF', 'US Equity (INR)', 0.58, 'Nasdaq 100 Index'),
 ('GOLDBEES.NS', 'Nippon India Gold BeES', 'Commodities (Gold)', 0.79, 'Domestic Gold Price'),
 ('SILVERBEES.NS', 'Nippon India Silver BeES', 'Commodities (Silver)', 0.52, 'Domestic Silver Price'),
-('SETF10GILT.NS', 'SBI ETF 10 Year Gilt', 'Sovereign Debt (10Y G-Sec)', 0.05, 'Nifty 10 yr Benchmark G-Sec'),
+('GSEC10IETF.NS', 'ICICI Prudential 10 Yr G-Sec ETF', 'Sovereign Debt (10Y G-Sec)', 0.14, 'Nifty 10 yr Benchmark G-Sec'),
 ('LIQUIDBEES.NS', 'Nippon India Liquid BeES', 'Cash Equivalent / Debt', 0.69, 'Nifty 1D Rate Index')
 ON CONFLICT (ticker) DO NOTHING;

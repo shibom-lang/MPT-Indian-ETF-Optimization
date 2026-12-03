@@ -992,6 +992,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     loadLivePrices();
     loadHybridModel();
+    initAuth();
 });
 
 // Expose globals for HTML event attributes
@@ -1002,47 +1003,311 @@ window.showGenerating    = showGenerating;
 window.loadLivePrices    = loadLivePrices;
 window.copyOrderBasket   = copyOrderBasket;
 
-function handleGoogleSignIn() {
+// ─── NEON AUTH & SAVED PORTFOLIOS ────────────────────────
+let authMode = 'signin';
+let currentUser = null;
+let savedPortfolios = [];
+let pendingSaveAfterAuth = false;
+
+function getActiveStrategy() {
+    if (document.getElementById('tab-minvol')?.classList.contains('active')) return 'minvol';
+    if (document.getElementById('tab-equal')?.classList.contains('active')) return 'equal';
+    return 'maxsharpe';
+}
+
+function showAuthToast(message, isError = false) {
     const toast = document.getElementById('auth-toast');
-    if (toast) {
-        toast.textContent = '✓ Google Account Connected! Syncing with Neon database...';
-        toast.style.display = 'block';
-        setTimeout(() => {
-            const modal = document.getElementById('auth-modal');
-            if (modal) modal.close();
-            toast.style.display = 'none';
-        }, 1600);
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.toggle('is-error', Boolean(isError));
+    toast.style.display = message ? 'block' : 'none';
+}
+
+function openAuthModal(hintMessage = '') {
+    const modal = document.getElementById('auth-modal');
+    if (hintMessage) showAuthToast(hintMessage, false);
+    else showAuthToast('', false);
+    if (modal) modal.showModal();
+}
+window.openAuthModal = openAuthModal;
+
+function toggleAuthMode() {
+    authMode = authMode === 'signin' ? 'signup' : 'signin';
+    const isSignup = authMode === 'signup';
+    const title = document.getElementById('auth-modal-title');
+    const nameField = document.getElementById('auth-name-field');
+    const submitBtn = document.getElementById('auth-submit-btn');
+    const prompt = document.getElementById('auth-mode-prompt');
+    const toggleBtn = document.getElementById('auth-mode-toggle');
+
+    if (title) title.textContent = isSignup ? 'Create Free Account' : 'Sign In to ETF Optima';
+    if (nameField) nameField.style.display = isSignup ? 'block' : 'none';
+    if (submitBtn) submitBtn.textContent = isSignup ? 'Create Account' : 'Sign In';
+    if (prompt) prompt.textContent = isSignup ? 'Already have an account?' : 'New user?';
+    if (toggleBtn) toggleBtn.textContent = isSignup ? 'Sign in instead' : 'Create free account';
+    showAuthToast('', false);
+}
+window.toggleAuthMode = toggleAuthMode;
+
+function renderAccountUI() {
+    const label = document.getElementById('nav-auth-label');
+    const signoutBtn = document.getElementById('nav-signout-btn');
+    const saveStatus = document.getElementById('save-portfolio-status');
+    const listEl = document.getElementById('saved-portfolios-list');
+
+    if (currentUser) {
+        const displayName = (currentUser.name || currentUser.email || 'Account').split(' ')[0];
+        if (label) label.textContent = displayName;
+        if (signoutBtn) signoutBtn.style.display = 'inline-flex';
+        if (saveStatus && !saveStatus.dataset.sticky) {
+            saveStatus.textContent = `Signed in as ${currentUser.email} · ${savedPortfolios.length} saved`;
+        }
+    } else {
+        if (label) label.textContent = 'Sign In';
+        if (signoutBtn) signoutBtn.style.display = 'none';
+        if (saveStatus) {
+            delete saveStatus.dataset.sticky;
+            saveStatus.textContent = 'Sign in to save & reload portfolios in Neon Postgres.';
+        }
+    }
+
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    if (!currentUser || savedPortfolios.length === 0) {
+        listEl.style.display = 'none';
+        return;
+    }
+
+    listEl.style.display = 'flex';
+    savedPortfolios.forEach((p) => {
+        const chip = document.createElement('div');
+        chip.className = 'saved-portfolio-chip';
+
+        const meta = document.createElement('span');
+        const amt = Number(p.investment_amount || 0).toLocaleString('en-IN');
+        meta.textContent = `${p.name} · ₹${amt}`;
+
+        const loadBtn = document.createElement('button');
+        loadBtn.className = 'saved-load-btn';
+        loadBtn.textContent = 'Load';
+        loadBtn.onclick = () => loadSavedPortfolio(p);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'saved-del-btn';
+        delBtn.textContent = '×';
+        delBtn.title = 'Delete saved portfolio';
+        delBtn.onclick = () => deleteSavedPortfolio(p.id);
+
+        chip.appendChild(meta);
+        chip.appendChild(loadBtn);
+        chip.appendChild(delBtn);
+        listEl.appendChild(chip);
+    });
+}
+
+async function refreshAccountState() {
+    try {
+        const res = await fetch('/api/portfolios', { credentials: 'include' });
+        if (!res.ok) return;
+        const data = await res.json();
+        currentUser = data.authenticated ? data.user : null;
+        savedPortfolios = Array.isArray(data.portfolios) ? data.portfolios : [];
+        renderAccountUI();
+    } catch (_) {}
+}
+
+async function initAuth() {
+    const params = new URLSearchParams(window.location.search);
+    const verifier = params.get('neon_auth_session_verifier');
+    if (verifier) {
+        try {
+            await fetch(`/api/auth?action=get-session&neon_auth_session_verifier=${encodeURIComponent(verifier)}`, {
+                credentials: 'include',
+            });
+        } catch (_) {}
+        window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+    }
+    await refreshAccountState();
+}
+
+async function handleGoogleSignIn() {
+    const btn = document.getElementById('google-signin-btn');
+    if (btn) btn.disabled = true;
+    showAuthToast('Connecting to Google Sign-In...');
+    try {
+        const res = await fetch('/api/auth?action=sign-in/social', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                provider: 'google',
+                callbackURL: `${window.location.origin}/`,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.url) {
+            throw new Error(data?.error || data?.message || 'Google Sign-In could not be started.');
+        }
+        window.location.href = data.url;
+    } catch (err) {
+        showAuthToast(err.message || 'Google Sign-In unavailable right now.', true);
+        if (btn) btn.disabled = false;
     }
 }
 window.handleGoogleSignIn = handleGoogleSignIn;
 
-function handleEmailSignIn() {
-    const email = document.getElementById('auth-email-input')?.value;
-    const toast = document.getElementById('auth-toast');
-    if (toast) {
-        toast.textContent = email ? `✓ Magic link sent to ${email}!` : '✓ Signed in to Workspace!';
-        toast.style.display = 'block';
-        setTimeout(() => {
+async function handleEmailAuth() {
+    const name = (document.getElementById('auth-name-input')?.value || '').trim();
+    const email = (document.getElementById('auth-email-input')?.value || '').trim();
+    const password = document.getElementById('auth-password-input')?.value || '';
+
+    if (!email || !password) {
+        showAuthToast('Please enter both email and password.', true);
+        return;
+    }
+    if (authMode === 'signup' && password.length < 8) {
+        showAuthToast('Password must be at least 8 characters.', true);
+        return;
+    }
+
+    const action = authMode === 'signup' ? 'sign-up/email' : 'sign-in/email';
+    const submitBtn = document.getElementById('auth-submit-btn');
+    if (submitBtn) submitBtn.disabled = true;
+    showAuthToast(authMode === 'signup' ? 'Creating your account...' : 'Signing in...');
+
+    try {
+        const body = authMode === 'signup'
+            ? { name: name || email.split('@')[0], email, password }
+            : { email, password };
+
+        const res = await fetch(`/api/auth?action=${action}`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok || data?.error || data?.code) {
+            throw new Error(data?.message || data?.error || 'Authentication failed.');
+        }
+
+        await refreshAccountState();
+        showAuthToast('Signed in successfully!');
+        setTimeout(async () => {
             const modal = document.getElementById('auth-modal');
-            if (modal) modal.close();
-            toast.style.display = 'none';
-        }, 1800);
+            if (modal && modal.open) modal.close();
+            showAuthToast('', false);
+            if (pendingSaveAfterAuth) {
+                pendingSaveAfterAuth = false;
+                await saveCurrentPortfolio();
+            }
+        }, 600);
+    } catch (err) {
+        showAuthToast(err.message || 'Could not authenticate.', true);
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
     }
 }
-window.handleEmailSignIn = handleEmailSignIn;
+window.handleEmailAuth = handleEmailAuth;
+
+async function handleSignOut() {
+    try {
+        await fetch('/api/auth?action=sign-out', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+        });
+    } catch (_) {}
+    currentUser = null;
+    savedPortfolios = [];
+    renderAccountUI();
+}
+window.handleSignOut = handleSignOut;
+
+async function saveCurrentPortfolio() {
+    if (!currentUser) {
+        pendingSaveAfterAuth = true;
+        openAuthModal('Sign in with Google or Email to save this portfolio.');
+        return;
+    }
+
+    const strategy = getActiveStrategy();
+    const model = PORTFOLIOS[strategy];
+    const nameInput = document.getElementById('save-portfolio-name');
+    const saveStatus = document.getElementById('save-portfolio-status');
+    const saveBtn = document.getElementById('save-portfolio-btn');
+    const defaultName = `${model.title.replace(' Portfolio', '')} · ₹${currentAmount.toLocaleString('en-IN')}`;
+    const name = (nameInput?.value || '').trim() || defaultName;
+
+    if (saveBtn) saveBtn.disabled = true;
+    if (saveStatus) saveStatus.textContent = 'Saving to Neon Postgres...';
+
+    try {
+        const res = await fetch('/api/portfolios', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name,
+                strategy,
+                investment_amount: currentAmount,
+                holdings: model.allocations.map((a) => ({ ticker: a.ticker, weight: a.pct })),
+                metrics: {
+                    expected_return: model.returnRate,
+                    annual_volatility: model.vol,
+                    sharpe_ratio: model.sharpe,
+                },
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Could not save portfolio');
+
+        if (nameInput) nameInput.value = '';
+        await refreshAccountState();
+        if (saveStatus) {
+            saveStatus.dataset.sticky = '1';
+            saveStatus.textContent = `Saved "${data.portfolio.name}" to your Neon account.`;
+        }
+    } catch (err) {
+        if (saveStatus) saveStatus.textContent = err.message || 'Save failed.';
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
+    }
+}
+window.saveCurrentPortfolio = saveCurrentPortfolio;
+
+function loadSavedPortfolio(portfolio) {
+    const amt = Number(portfolio.investment_amount);
+    if (Number.isFinite(amt) && amt >= 10000) {
+        setAmount(amt);
+    }
+    if (portfolio.strategy && PORTFOLIOS[portfolio.strategy]) {
+        switchTab(portfolio.strategy);
+    }
+    const saveStatus = document.getElementById('save-portfolio-status');
+    if (saveStatus) {
+        saveStatus.dataset.sticky = '1';
+        saveStatus.textContent = `Loaded "${portfolio.name}".`;
+    }
+}
+
+async function deleteSavedPortfolio(id) {
+    try {
+        const res = await fetch(`/api/portfolios?id=${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            credentials: 'include',
+        });
+        if (res.ok) {
+            await refreshAccountState();
+        }
+    } catch (_) {}
+}
 
 function downloadExcel(e) {
     if (e) e.preventDefault();
     const amount = document.getElementById('invest-amount') ? document.getElementById('invest-amount').value || 100000 : 100000;
-    
-    let strategy = 'maxsharpe';
-    const tabMinVol = document.getElementById('tab-minvol');
-    const tabEqual = document.getElementById('tab-equal');
-    if (tabMinVol && tabMinVol.classList.contains('active')) {
-        strategy = 'minvol';
-    } else if (tabEqual && tabEqual.classList.contains('active')) {
-        strategy = 'equal';
-    }
+    const strategy = getActiveStrategy();
     
     const btn = document.getElementById('excel-btn');
     if (btn) {

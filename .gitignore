@@ -41,6 +41,10 @@ resume-classic.html
 # Node & Vercel
 node_modules/
 .vercel/
+.env
+.env.*
+web/.env
+web/.env.*
 package-lock.json
 web/package-lock.json
 
