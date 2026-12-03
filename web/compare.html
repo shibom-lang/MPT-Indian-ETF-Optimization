@@ -421,11 +421,11 @@
         </div>
 
         <!-- Disclaimer -->
-        <div style="margin-top:1.5rem; padding:1rem 1.5rem; background:var(--ft-paper-card);
+        <div id="cmp-rf-disclosure" style="margin-top:1.5rem; padding:1rem 1.5rem; background:var(--ft-paper-card);
                     border:1px solid var(--ft-border); border-radius:3px;
                     font-size:0.78rem; color:var(--ft-text-muted); line-height:1.6;">
             <strong style="color:var(--ft-navy);">Financial Times Quantitative Disclosure:</strong>
-            Analysis is computed with historical trading daily returns (2019 to present). Past performance is not indicative of future returns. Educational research under NISM Research Analyst Series 15. Risk-free benchmark: 6.80% p.a. (RBI 91D / 10-Yr G-Sec).
+            Analysis is computed with historical trading daily returns (2019 to present). Past performance is not indicative of future returns. Educational research under NISM Research Analyst Series 15. Risk-free benchmark: 6.11% p.a. (RBI 91-Day T-Bill).
         </div>
     </div>
 </div>
@@ -548,10 +548,16 @@ function renderCompareTable(data) {
     const mv = ports.minvol.metrics;
     const eq = ports.equal.metrics;
 
+    const rfLabel = (data.meta && typeof data.meta.rf === 'number') ? data.meta.rf.toFixed(2) : '6.11';
+    const disc = document.getElementById('cmp-rf-disclosure');
+    if (disc) {
+        disc.innerHTML = `<strong style="color:var(--ft-navy);">Financial Times Quantitative Disclosure:</strong> Analysis is computed with historical trading daily returns (2019 to present). Past performance is not indicative of future returns. Educational research under NISM Research Analyst Series 15. Risk-free benchmark: ${rfLabel}% p.a. (RBI 91-Day T-Bill).`;
+    }
+
     const rows = [
         { label: 'Expected Annual Return', sh: sh.return, mv: mv.return, eq: eq.return, fmt: v => `${v.toFixed(2)}%`, best: 'highest' },
         { label: 'Annual Volatility (Risk)', sh: sh.vol, mv: mv.vol, eq: eq.vol, fmt: v => `${v.toFixed(2)}%`, best: 'lowest' },
-        { label: 'Sharpe Ratio (Rf = 6.8%)', sh: sh.sharpe, mv: mv.sharpe, eq: eq.sharpe, fmt: v => v.toFixed(4), best: 'highest' },
+        { label: `Sharpe Ratio (Rf = ${rfLabel}%)`, sh: sh.sharpe, mv: mv.sharpe, eq: eq.sharpe, fmt: v => v.toFixed(4), best: 'highest' },
         { label: 'Sortino Ratio (Downside)', sh: sh.sortino, mv: mv.sortino, eq: eq.sortino, fmt: v => v.toFixed(4), best: 'highest' },
         { label: 'Max Historical Drawdown', sh: sh.max_dd, mv: mv.max_dd, eq: eq.max_dd, fmt: v => `${v.toFixed(2)}%`, best: 'highest' },
         { label: 'Calmar Ratio (Ret / MaxDD)', sh: sh.calmar, mv: mv.calmar, eq: eq.calmar, fmt: v => v.toFixed(4), best: 'highest' },

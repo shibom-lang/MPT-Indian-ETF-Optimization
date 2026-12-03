@@ -24,7 +24,7 @@ def test_dashboard_a4_pdf_exists():
 
 def test_core_parameters():
     from src.mpt_core import RISK_FREE_RATE, MAX_WEIGHT, N_MC, TRADING_DAYS, TICKERS
-    assert RISK_FREE_RATE == 0.068, "Risk-free rate must be 6.80% (10-Yr G-Sec)"
+    assert 0.02 < RISK_FREE_RATE < 0.15, "Risk-free rate must be a valid annualized RBI 91D T-Bill rate"
     assert MAX_WEIGHT == 0.45, "Max single asset weight cap must be 45%"
     assert N_MC >= 10_000, "Monte Carlo simulations must be at least 10,000"
     assert TRADING_DAYS == 252, "Annual trading days must be 252"

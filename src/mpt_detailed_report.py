@@ -241,9 +241,9 @@ with PdfPages(PDF_PATH) as pdf:
 
     memo_text = (
         f"This institutional quantitative research dispatch evaluates Modern Portfolio Theory (MPT) across {n} liquid NSE "
-        f"asset classes over {n_days} trading days ({actual_start} to {actual_end}). Using Ledoit-Wolf regularized covariance shrinkage "
-        f"and Sequential Least Squares Quadratic Programming (SLSQP), the engine isolates optimal portfolio weights under realistic "
-        f"long-only conditions and a strict {MAX_WEIGHT:.0%} single-asset concentration cap.\n\n"
+        f"asset classes over {n_days} trading days ({actual_start} to {actual_end}). Using a 3-Layer Hybrid engine (65% multi-year "
+        f"structural anchor + 35% EWMA regime signal), Ledoit-Wolf covariance shrinkage, and SLSQP quadratic programming, "
+        f"the model isolates optimal portfolio weights under long-only conditions and a strict {MAX_WEIGHT:.0%} concentration cap.\n\n"
         f"Key Quantitative Finding: Naive equal-weight (1/N) allocations fail to capture maximum risk-adjusted return. By tactically "
         f"allocating across physical gold, sovereign gilts, and sector leaders, the Max Sharpe portfolio achieves an annualized return "
         f"of {r_sh:.2%} at a volatility of {v_sh:.2%} (Sharpe {sr_sh:.4f}), vastly outperforming the broad benchmark while cutting maximum "
@@ -258,28 +258,31 @@ with PdfPages(PDF_PATH) as pdf:
         y_m -= 0.008
 
     # Table of Instruments Under Analysis (all 11 ETFs)
-    fig.text(0.045, 0.460, '11 ASSET CLASSES IN THE OPTIMIZATION UNIVERSE', fontsize=9.5, fontweight='bold', color=NAVY, va='top')
-    t_top = 0.435
+    fig.text(0.045, 0.468, '11 ASSET CLASSES IN THE OPTIMIZATION UNIVERSE', fontsize=9.5, fontweight='bold', color=NAVY, va='top')
+    t_top = 0.422
     th_ax = fig.add_axes([0.045, t_top, 0.910, 0.024])
     th_ax.set_facecolor(NAVY); th_ax.axis('off')
 
-    cols = [0.055, 0.160, 0.360, 0.660, 0.850]
-    headers = ['Ticker', 'Instrument Name', 'Asset Category', 'NSE Role & Economic Exposure', 'Weight Cap']
+    cols = [0.055, 0.145, 0.295, 0.515, 0.890]
+    headers = ['Ticker', 'Instrument Name', 'Asset Category', 'NSE Role & Economic Exposure', 'Cap']
     for cx, h in zip(cols, headers):
         fig.text(cx, t_top + 0.012, h, fontsize=7.2, fontweight='bold', color=WHITE, va='center')
 
-    t_row_h = 0.030
+    t_row_h = 0.029
     for ri, t in enumerate(available):
         ry = t_top - (ri + 1) * t_row_h
         rbg = CARD_ALT if ri % 2 == 0 else WHITE
         rax = fig.add_axes([0.045, ry, 0.910, t_row_h])
         rax.set_facecolor(rbg); rax.axis('off')
 
+        desc_txt = DESC.get(t, 'Liquid Indian Index ETF')
+        if len(desc_txt) > 54:
+            desc_txt = desc_txt[:51] + '...'
         row_vals = [
             SHORT.get(t, t),
             FULL.get(t, t),
             CATEGORIES.get(t, 'Diversified Index'),
-            DESC.get(t, 'Liquid Indian Index ETF'),
+            desc_txt,
             f'{MAX_WEIGHT:.0%}'
         ]
         for cx, val in zip(cols, row_vals):
@@ -325,7 +328,10 @@ with PdfPages(PDF_PATH) as pdf:
         fig.text(sx + sw/2, 0.735, 'MAX DRAWDOWN', fontsize=6.5, color=MUTED, va='top')
         fig.text(sx + sw/2, 0.715, f'{s_dd:.2%}', fontsize=12, fontweight='bold', color=CLARET, va='top')
 
-        fig.text(sx + 0.012, 0.630, s_note, fontsize=6.8, color=SLATE, va='bottom', wrap=True)
+        y_note = 0.665
+        for nline in textwrap.wrap(s_note, width=38):
+            fig.text(sx + 0.012, y_note, nline, fontsize=6.6, color=SLATE, va='top')
+            y_note -= 0.016
 
     # Detailed Comparison Table
     add_section_header(fig, '2. Quantitative Risk-Return Decomposition Table', 0.580)
@@ -346,10 +352,10 @@ with PdfPages(PDF_PATH) as pdf:
     c_rows = [
         ('Annualized Expected Return (μ)', f'{r_sh:.2%}', f'{r_mv:.2%}', f'{r_eq:.2%}', f'{bm_ret:.2%}'),
         ('Annualized Volatility (σ)', f'{v_sh:.2%}', f'{v_mv:.2%}', f'{v_eq:.2%}', f'{bm_vol:.2%}'),
-        ('Sharpe Ratio (Rf = 6.80%)', f'{sr_sh:.4f}', f'{sr_mv:.4f}', f'{sr_eq:.4f}', f'{bm_sr:.4f}'),
+        (f'Sharpe Ratio (Rf = {RISK_FREE_RATE:.2%})', f'{sr_sh:.4f}', f'{sr_mv:.4f}', f'{sr_eq:.4f}', f'{bm_sr:.4f}'),
         ('Maximum Historical Drawdown', f'{dd_sh.min():.2%}', f'{dd_mv.min():.2%}', f'{dd_eq.min():.2%}', f'{bm_dd:.2%}'),
         ('Return-to-Drawdown (Calmar Proxy)', f'{r_sh/abs(dd_sh.min()):.2f}x', f'{r_mv/abs(dd_mv.min()):.2f}x', f'{r_eq/abs(dd_eq.min()):.2f}x', f'{bm_ret/abs(bm_dd):.2f}x'),
-        ('Excess Return Over T-Bill (Alpha)', f'+{r_sh-RISK_FREE_RATE:.2%}', f'+{r_mv-RISK_FREE_RATE:.2%}', f'+{r_eq-RISK_FREE_RATE:.2%}', f'+{bm_ret-RISK_FREE_RATE:.2%}'),
+        ('Excess Return Over T-Bill (Alpha)', f'{r_sh-RISK_FREE_RATE:+.2%}', f'{r_mv-RISK_FREE_RATE:+.2%}', f'{r_eq-RISK_FREE_RATE:+.2%}', f'{bm_ret-RISK_FREE_RATE:+.2%}'),
         ('Monte Carlo Account Simulations', '10,000 runs', '10,000 runs', '10,000 runs', 'Benchmark Index'),
         ('Optimization Solver Algorithm', 'SLSQP (ftol 1e-12)', 'SLSQP (ftol 1e-12)', 'Discrete 1/N Partition', 'Market-Cap Weighted'),
         ('Single Asset Concentration Limit', '45.0% Maximum', '45.0% Maximum', f'{100/n:.2f}% Strict', '100.0% Single Equity'),
@@ -374,8 +380,10 @@ with PdfPages(PDF_PATH) as pdf:
         f"from {v_eq:.2%} to {v_sh:.2%}. Allocating into non-correlated asset classes (such as Gold and Sovereign G-Secs) cushions equity "
         f"drawdowns, enabling compounding without experiencing deep drawdowns during broader stock market corrections."
     )
+    y_tk = 0.115
     for line in textwrap.wrap(takeaway_txt, width=118):
-        fig.text(0.060, y_m := (0.115 if 'y_m' not in locals() else y_m - 0.016), line, fontsize=7.2, color=SLATE, va='top')
+        fig.text(0.060, y_tk, line, fontsize=7.2, color=SLATE, va='top')
+        y_tk -= 0.016
 
     pdf.savefig(fig, dpi=300, bbox_inches='tight', facecolor=WHITE)
     plt.close(fig)
@@ -424,7 +432,7 @@ with PdfPages(PDF_PATH) as pdf:
     b_y = t3_top - (len(available) + 1) * r3_h - 0.035
     add_section_header(fig, '4. Comparative Risk-Return Bar Visualizer', b_y + 0.020)
 
-    ax_bar3 = fig.add_axes([0.075, 0.080, 0.850, b_y - 0.085])
+    ax_bar3 = fig.add_axes([0.075, 0.105, 0.850, max(0.200, b_y - 0.115)])
     bar_pos = np.arange(len(available))
     bw = 0.35
 
@@ -505,7 +513,7 @@ with PdfPages(PDF_PATH) as pdf:
 
     # Bottom footer note on Ledoit-Wolf
     fig.text(0.055, 0.090,
-             'Note: Covariance matrix calculated using Ledoit-Wolf shrinkage to regularize high-dimensional correlation noise.',
+             'Note: Covariance matrix combines 65% Ledoit-Wolf shrunk long-term covariance with 35% EWMA (63-day half-life) adaptive covariance.',
              fontsize=7, color=MUTED, style='italic')
 
     pdf.savefig(fig, dpi=300, bbox_inches='tight', facecolor=WHITE)
@@ -528,13 +536,15 @@ with PdfPages(PDF_PATH) as pdf:
             "",
             "Where w is the 11-dimensional weight vector, Σ is the 11×11 covariance matrix, and μ is the expected annual return vector."
         ]),
-        ("2. Ledoit-Wolf Covariance Regularization", [
-            "Empirical sample covariance matrices often suffer from condition number instability when sample sizes are finite.",
-            "We apply Ledoit-Wolf shrinkage to shrink sample covariance toward an identity-structured target:",
+        ("2. 3-Layer Hybrid EWMA + Ledoit-Wolf Shrinkage", [
+            "Finite-sample covariance matrices suffer from noise, while pure multi-year averages react slowly to regime shifts.",
+            "Our hybrid engine blends 65% long-term anchor with 35% EWMA dynamics (126d return, 63d vol half-life):",
             "",
-            "        Σ_shrunk = (1 - δ) Σ_sample  +  δ Σ_target",
+            "        μ_hybrid = 0.65 μ_LT + 0.35 μ_EWMA",
+            "        Σ_shrunk = (1 - δ) Σ_sample + δ Σ_target",
+            "        Σ_hybrid = 0.65 Σ_shrunk + 0.35 Σ_EWMA",
             "",
-            "This guarantees that Σ is strictly positive definite, eliminating ill-conditioned optimization singularities."
+            "This guarantees Σ is strictly positive definite while adapting smoothly to live volatility regimes."
         ]),
         ("3. Demat Integer Share Allocation Algorithm", [
             "Real-world brokerage demat accounts only execute whole integer shares. Fractional units are non-executable on NSE.",
@@ -567,10 +577,15 @@ with PdfPages(PDF_PATH) as pdf:
         for l in mlines:
             is_code = l.startswith("   ")
             clr = NAVY if is_code else SLATE
-            fig.text(mx + 0.015, yl, l, fontsize=7.2, color=clr,
-                     fontfamily='monospace' if is_code else 'sans-serif',
-                     fontweight='bold' if is_code else 'normal', va='top')
-            yl -= 0.018
+            if is_code or not l:
+                fig.text(mx + 0.015, yl, l, fontsize=7.2, color=clr,
+                         fontfamily='monospace' if is_code else 'sans-serif',
+                         fontweight='bold' if is_code else 'normal', va='top')
+                yl -= 0.017
+            else:
+                for wline in textwrap.wrap(l, width=58):
+                    fig.text(mx + 0.015, yl, wline, fontsize=7.1, color=clr, va='top')
+                    yl -= 0.016
 
     pdf.savefig(fig, dpi=300, bbox_inches='tight', facecolor=WHITE)
     plt.close(fig)
@@ -583,10 +598,10 @@ with PdfPages(PDF_PATH) as pdf:
                        f'Scatter mapping of {N_MC:,} random Dirichlet portfolios, CML tangency line, and optimal risk-return points')
 
     # Main Scatter Plot on Left
-    ax_ef = fig.add_axes([0.060, 0.130, 0.520, 0.710])
+    ax_ef = fig.add_axes([0.055, 0.130, 0.500, 0.710])
     sc = ax_ef.scatter(mc_v * 100, mc_r * 100, c=mc_sr, cmap='viridis', s=2, alpha=0.35, zorder=1)
     cb = plt.colorbar(sc, ax=ax_ef, pad=0.02, fraction=0.035)
-    cb.set_label('Sharpe Ratio (Rf = 6.80%)', fontsize=7.5)
+    cb.set_label(f'Sharpe Ratio (Rf = {RISK_FREE_RATE:.2%})', fontsize=7.5)
     cb.ax.tick_params(labelsize=7)
 
     # Capital Market Line (CML)
@@ -600,7 +615,11 @@ with PdfPages(PDF_PATH) as pdf:
         s_vol = np.sqrt(Sigma[i, i]) * 100
         s_ret = mu[i] * 100
         ax_ef.scatter(s_vol, s_ret, s=50, color=ASSET_PALETTE.get(t, NAVY), edgecolors=SLATE, linewidths=0.6, zorder=4)
-        ax_ef.annotate(snames[i], (s_vol, s_ret), xytext=(5, 3), textcoords='offset points',
+        is_right_edge = s_vol > 28
+        ax_ef.annotate(snames[i], (s_vol, s_ret),
+                       xytext=(-6, 4) if is_right_edge else (5, 3),
+                       textcoords='offset points',
+                       ha='right' if is_right_edge else 'left',
                        fontsize=6.8, fontweight='bold', color=ASSET_PALETTE.get(t, NAVY))
 
     # Highlight Optimal Portfolios
@@ -619,7 +638,7 @@ with PdfPages(PDF_PATH) as pdf:
     for sp in ax_ef.spines.values(): sp.set_color(BORDER)
 
     # Right side: Sharpe distribution & Simulation stats
-    ax_sh_dist = fig.add_axes([0.640, 0.500, 0.315, 0.340])
+    ax_sh_dist = fig.add_axes([0.665, 0.500, 0.290, 0.340])
     ax_sh_dist.hist(mc_sr, bins=60, color=NAVY, alpha=0.85, edgecolor=WHITE, linewidth=0.3)
     ax_sh_dist.axvline(sr_sh, color=GOLD, linewidth=1.5, linestyle='--', label=f'Max Sharpe = {sr_sh:.3f}')
     ax_sh_dist.axvline(sr_eq, color=MUTED, linewidth=1.2, linestyle=':', label=f'Equal Weight = {sr_eq:.3f}')
@@ -631,8 +650,8 @@ with PdfPages(PDF_PATH) as pdf:
     for sp in ax_sh_dist.spines.values(): sp.set_color(BORDER)
 
     # Simulation Statistics Table on Right Bottom
-    draw_card(fig, 0.640, 0.130, 0.315, 0.320, bg=CARD_BG)
-    fig.text(0.655, 0.420, 'MONTE CARLO SAMPLING STATISTICS', fontsize=8, fontweight='bold', color=NAVY, va='top')
+    draw_card(fig, 0.665, 0.130, 0.290, 0.320, bg=CARD_BG)
+    fig.text(0.680, 0.420, 'MONTE CARLO SAMPLING STATISTICS', fontsize=7.8, fontweight='bold', color=NAVY, va='top')
 
     mc_table_rows = [
         ('Total Simulated Portfolios', f'{N_MC:,} accounts'),
@@ -646,7 +665,7 @@ with PdfPages(PDF_PATH) as pdf:
     ]
     y_mct = 0.385
     for mck, mcv in mc_table_rows:
-        fig.text(0.655, y_mct, mck, fontsize=6.8, color=SLATE, va='top')
+        fig.text(0.680, y_mct, mck, fontsize=6.6, color=SLATE, va='top')
         fig.text(0.940, y_mct, mcv, fontsize=6.8, fontweight='bold', color=NAVY, va='top', ha='right')
         y_mct -= 0.026
 
@@ -754,7 +773,7 @@ with PdfPages(PDF_PATH) as pdf:
                        'Backtested cumulative equity growth vs Nifty 50 and forward compounding wealth fan chart under 10,000 simulations')
 
     # Top Half: Historical Cumulative Growth Curve
-    ax_cg = fig.add_axes([0.060, 0.510, 0.880, 0.350])
+    ax_cg = fig.add_axes([0.060, 0.510, 0.880, 0.315])
     ax_cg.plot(port_sh.index, port_sh.values, color=GOLD, linewidth=2.0, label=f'★ Max Sharpe (₹{port_sh.iloc[-1]:.0f})')
     ax_cg.plot(port_mv.index, port_mv.values, color=GREEN, linewidth=1.6, linestyle='-.', label=f'■ Min Volatility (₹{port_mv.iloc[-1]:.0f})')
     ax_cg.plot(port_eq.index, port_eq.values, color=NAVY, linewidth=1.4, linestyle='--', label=f'▲ Equal Weight (₹{port_eq.iloc[-1]:.0f})')
@@ -805,7 +824,7 @@ with PdfPages(PDF_PATH) as pdf:
                        'Quantifying capital drawdowns during the 2020 COVID crash, 2022 rate hikes, and election cycles')
 
     # Underwater Drawdown Chart on Top
-    ax_dd = fig.add_axes([0.060, 0.530, 0.880, 0.330])
+    ax_dd = fig.add_axes([0.060, 0.525, 0.880, 0.305])
     ax_dd.fill_between(dd_sh.index, dd_sh.values * 100, 0, color=GOLD, alpha=0.45, label='★ Max Sharpe Drawdown')
     ax_dd.fill_between(dd_mv.index, dd_mv.values * 100, 0, color=GREEN, alpha=0.45, label='■ Min Volatility Drawdown')
     ax_dd.plot(dd_eq.index, dd_eq.values * 100, color=NAVY, linewidth=1.0, linestyle='--', label='▲ Equal Weight Drawdown')

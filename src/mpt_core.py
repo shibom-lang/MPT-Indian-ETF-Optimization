@@ -8,6 +8,9 @@ import from this module to eliminate code duplication (DRY principle).
 """
 
 import pathlib
+import re
+import ssl
+import urllib.request
 import warnings
 import datetime
 
@@ -31,9 +34,35 @@ PROJECT_ROOT = pathlib.Path(__file__).parent
 OUTPUT_DIR   = PROJECT_ROOT / "output"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
-# ✅ India 10-Year G-Sec yield as of 15-Jul-2026 (~6.80%)
-# Source: worldgovernmentbonds.com / tradingeconomics.com
-RISK_FREE_RATE = 0.068       # 6.80% per annum
+FALLBACK_RISK_FREE_RATE = 0.061081  # RBI 91-Day T-Bill (6.1081% p.a., Dec 2, 2026)
+
+def fetch_live_rbi_tbill_rate(default=FALLBACK_RISK_FREE_RATE, timeout=3.0):
+    """Fetch live RBI 91-Day Treasury Bill cut-off yield from rbi.org.in."""
+    try:
+        ctx = None
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        req = urllib.request.Request(
+            'https://www.rbi.org.in/',
+            headers={'User-Agent': 'Mozilla/5.0'},
+        )
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            html = re.sub(r'<[^>]+>', ' ', resp.read().decode('utf-8', 'ignore'))
+            html = re.sub(r'\s+', ' ', html)
+            m = re.search(r'91\s*day\s*T-bills[^0-9]{0,40}(\d+\.\d+)\s*%', html, re.I)
+            if m:
+                val = float(m.group(1)) / 100.0
+                if 0.02 < val < 0.15:
+                    return val
+    except Exception:
+        pass
+    return default
+
+# ✅ Dynamic RBI 91-Day T-Bill yield (auto-updates from rbi.org.in; falls back to 6.1081%)
+RISK_FREE_RATE = fetch_live_rbi_tbill_rate()
 
 TICKERS = [
     'NIFTYBEES.NS',
@@ -619,7 +648,7 @@ def compute_asset_stats(prices, daily_returns, mu_s, cov_s, rf=RISK_FREE_RATE):
             'kurt'      : float(kurtosis(dr)),    # excess kurtosis
             'best_day'  : float(dr.max()),
             'worst_day' : float(dr.min()),
-            'total_ret' : float((prices[t].iloc[-1] / prices[t].iloc[0]) - 1),
+            'total_ret' : float((prices[t].dropna().iloc[-1] / prices[t].dropna().iloc[0]) - 1),
         }
     return stats
 

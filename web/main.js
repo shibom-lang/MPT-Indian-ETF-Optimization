@@ -255,7 +255,7 @@ function renderKpiCards(key) {
             <div class="kpi-card">
                 <div class="kpi-label">Sharpe Ratio</div>
                 <div class="kpi-val text-gold">${p.sharpe.toFixed(4)}</div>
-                <div class="kpi-sub">Rf: 6.8% (RBI 91D T-Bill)</div>
+                <div class="kpi-sub">Rf: ${liveRfPct.toFixed(2)}% (RBI 91D T-Bill)</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Max Drawdown</div>
@@ -843,7 +843,9 @@ function syncSiteMetrics() {
         const el = document.getElementById(id);
         if (el) el.innerHTML = html;
     };
-    const alpha = ((sh.returnRate * 100) - 6.80).toFixed(2);
+    const alpha = ((sh.returnRate * 100) - liveRfPct).toFixed(2);
+    setHtml('live-rf-banner', `Markets Data: Live · RBI 91D T-Bill Risk-Free Rate: ${liveRfPct.toFixed(2)}% · Asset Cap: 45.0%`);
+    setHtml('sharpe-rf-note', `${liveRfPct.toFixed(2)}% p.a. RBI 91D T-Bill`);
     setHtml('hero-ret-val', `${(sh.returnRate * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-green);">+${alpha}% α</span>`);
     setHtml('hero-vol-val', `${(sh.vol * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span>`);
     setHtml('hero-sharpe-val', `${sh.sharpe.toFixed(4)} <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span>`);
@@ -907,8 +909,13 @@ function syncSiteMetrics() {
     }
 }
 
+let liveRfPct = 6.11;
+
 function applyHybridModelPayload(data) {
     if (!data?.portfolios) return;
+    if (data.meta && typeof data.meta.rf === 'number') {
+        liveRfPct = data.meta.rf;
+    }
     if (data.livePrices) {
         Object.entries(data.livePrices).forEach(([k, v]) => {
             if (v > 0) ETF_PRICES[k] = Number(v);

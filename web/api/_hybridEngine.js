@@ -8,7 +8,64 @@
  *   3. Exact Capped-Simplex Optimizer (0 <= w_i <= 0.45, sum(w) = 1) + Monte Carlo Cloud
  */
 
-export const RISK_FREE_RATE = 0.068; // India 10-Yr G-Sec 6.80% p.a.
+export const RISK_FREE_RATE = 0.061081; // RBI 91-Day T-Bill fallback (6.1081% p.a., Dec 2, 2026)
+let _rfCache = null;
+const RF_CACHE_TTL_MS = 12 * 3600 * 1000;
+
+/**
+ * Dynamically fetches the latest RBI 91-Day Treasury Bill cut-off yield from RBI.
+ * Falls back cleanly to RISK_FREE_RATE if RBI is unreachable.
+ */
+export async function fetchLiveRbiTbillRate() {
+  const now = Date.now();
+  if (_rfCache && (now - _rfCache.ts) < RF_CACHE_TTL_MS) {
+    return _rfCache.data;
+  }
+
+  const headers = { 'User-Agent': 'Mozilla/5.0' };
+  try {
+    const res = await fetch('https://www.rbi.org.in/', {
+      headers,
+      signal: AbortSignal.timeout(3500),
+    });
+    if (res.ok) {
+      const html = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      const m = html.match(/91\s*day\s*T-bills[^0-9]{0,40}(\d+\.\d+)\s*%/i);
+      if (m) {
+        const val = parseFloat(m[1]) / 100;
+        if (val > 0.02 && val < 0.15) {
+          _rfCache = { ts: now, data: { rate: val, source: 'RBI Live (rbi.org.in)' } };
+          return _rfCache.data;
+        }
+      }
+    }
+  } catch { /* try RSS fallback */ }
+
+  try {
+    const rssRes = await fetch('https://www.rbi.org.in/pressreleases_rss.xml', {
+      headers,
+      signal: AbortSignal.timeout(3500),
+    });
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      for (const item of xml.matchAll(/<item>[\s\S]*?<\/item>/gi)) {
+        const plain = item[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        if (/91-Day/i.test(plain) && /Cut-Off/i.test(plain)) {
+          const m = plain.match(/YTM:\s*(\d+\.\d+)\s*%/i);
+          if (m) {
+            const val = parseFloat(m[1]) / 100;
+            if (val > 0.02 && val < 0.15) {
+              _rfCache = { ts: now, data: { rate: val, source: 'RBI RSS Live' } };
+              return _rfCache.data;
+            }
+          }
+        }
+      }
+    }
+  } catch { /* use fallback */ }
+
+  return { rate: RISK_FREE_RATE, source: 'RBI 91D T-Bill (Cached)' };
+}
 export const TRADING_DAYS = 252;
 export const MAX_WEIGHT = 0.45;
 export const HYBRID_ALPHA = 0.35;    // 65% LT anchor + 35% EWMA recent dynamics
@@ -273,7 +330,11 @@ export async function computeLiveHybridModel() {
     return { meta: u, points: cleaned, livePrice };
   });
 
-  const resolved = await Promise.all(fetchJobs);
+  const [rfInfo, resolved] = await Promise.all([
+    fetchLiveRbiTbillRate(),
+    Promise.all(fetchJobs),
+  ]);
+  const liveRf = rfInfo.rate;
   const n = resolved.length;
   const tickers = resolved.map(r => r.meta.short);
   const colors = resolved.map(r => r.meta.color);
@@ -372,7 +433,7 @@ export async function computeLiveHybridModel() {
     })
   );
 
-  const { wSharpe, wMinVol, wEqual } = optimizePortfoliosJS(muHybrid, Sigma, RISK_FREE_RATE, MAX_WEIGHT);
+  const { wSharpe, wMinVol, wEqual } = optimizePortfoliosJS(muHybrid, Sigma, liveRf, MAX_WEIGHT);
 
   // Portfolio daily time series back to start (active-weight normalization across listed ETFs)
   function portfolioSeries(w) {
@@ -408,13 +469,13 @@ export async function computeLiveHybridModel() {
   function computePortMetrics(w, sObj) {
     const r = dot(w, muHybrid);
     const v = Math.sqrt(Math.max(1e-12, dot(w, matVec(Sigma, w))));
-    const sharpe = (r - RISK_FREE_RATE) / v;
+    const sharpe = (r - liveRf) / v;
 
     const downs = sObj.portDaily.filter(x => x < 0);
     const meanDown = downs.reduce((a, b) => a + b, 0) / (downs.length || 1);
     const downVar = downs.reduce((a, b) => a + (b - meanDown) ** 2, 0) / Math.max(1, downs.length - 1);
     const downVol = Math.sqrt(downVar) * Math.sqrt(TRADING_DAYS) || 1e-6;
-    const sortino = (r - RISK_FREE_RATE) / downVol;
+    const sortino = (r - liveRf) / downVol;
 
     const mddPct = Math.min(...sObj.dd);
     const calmar = Math.abs(mddPct) > 1e-6 ? r / (Math.abs(mddPct) / 100) : 0;
@@ -482,7 +543,7 @@ export async function computeLiveHybridModel() {
     }
     const r = dot(w, muHybrid);
     const v = Math.sqrt(Math.max(1e-12, dot(w, matVec(Sigma, w))));
-    const sr = (r - RISK_FREE_RATE) / v;
+    const sr = (r - liveRf) / v;
     mcVols.push(Number((v * 100).toFixed(2)));
     mcRets.push(Number((r * 100).toFixed(2)));
     mcSharpes.push(Number(sr.toFixed(4)));
@@ -514,7 +575,7 @@ export async function computeLiveHybridModel() {
       lt_return: Number((muLT[i] * 100).toFixed(2)),
       ewma_return: Number((muEW[i] * 100).toFixed(2)),
       ann_vol: Number((annVol * 100).toFixed(2)),
-      sharpe: Number(((annRet - RISK_FREE_RATE) / (annVol || 1e-6)).toFixed(2)),
+      sharpe: Number(((annRet - liveRf) / (annVol || 1e-6)).toFixed(2)),
       max_dd: Number((mdd * 100).toFixed(2)),
       total_return: Number((((px[px.length - 1] / px[0]) - 1) * 100).toFixed(2)),
       best_day: Number((Math.max(...drs) * 100).toFixed(2)),
@@ -538,7 +599,9 @@ export async function computeLiveHybridModel() {
       start: allDates[0],
       end: allDates[allDates.length - 1],
       n_days: allDates.length,
-      rf: Number((RISK_FREE_RATE * 100).toFixed(2)),
+      rf: Number((liveRf * 100).toFixed(2)),
+      rf_raw: Number((liveRf * 100).toFixed(4)),
+      rf_source: rfInfo.source,
     },
     tickers,
     colors,
