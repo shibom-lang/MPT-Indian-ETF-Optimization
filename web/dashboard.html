@@ -677,18 +677,23 @@ function renderMainChart(data) {
     const items = Object.entries(data);
     if (!items.length) return;
 
-    const firstTicker = items[0][1];
-    const labels = firstTicker.dates;
+    const longest = items.reduce((best, cur) =>
+        ((cur[1].dates?.length || 0) > (best[1].dates?.length || 0) ? cur : best), items[0]);
+    const labels = longest[1].dates || [];
 
-    const datasets = items.map(([t, d]) => ({
-        label: d.name,
-        data: d.normalised,
-        borderColor: d.color,
-        backgroundColor: 'transparent',
-        borderWidth: 2,
-        pointRadius: 0,
-        tension: 0.1,
-    }));
+    const datasets = items.map(([t, d]) => {
+        const byDate = new Map((d.dates || []).map((dt, idx) => [dt, d.normalised?.[idx] ?? null]));
+        return {
+            label: d.name,
+            data: labels.map(dt => byDate.get(dt) ?? null),
+            borderColor: d.color,
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            pointRadius: 0,
+            spanGaps: true,
+            tension: 0.1,
+        };
+    });
 
     const legendEl = document.getElementById('main-legend');
     if (legendEl) {
@@ -933,7 +938,7 @@ function renderDashboardData(data, label) {
 }
 
 async function fetchHistory() {
-    const cacheKey = `etf_optima_hist_${currentPeriod}_v1`;
+    const cacheKey = `etf_optima_hist_${currentPeriod}_v2`;
     const cached = readCache(cacheKey, 3 * 60 * 1000);
     if (cached) {
         renderDashboardData(cached, 'Cached · Syncing…');

@@ -41,11 +41,13 @@ export default async function handler(req, res) {
     UNIVERSE.map(async (u) => {
       try {
         let fetched = await fetchRange(u.id);
-        if (fetched.cleanPrices.length < 5 && u.histProxy) {
-          const proxyFetched = await fetchRange(u.histProxy);
-          if (proxyFetched.cleanPrices.length >= fetched.cleanPrices.length) {
-            fetched = proxyFetched;
-          }
+        if (u.histProxy && (fetched.cleanPrices.length < 5 || (range !== '1d' && range !== '5d' && range !== '1mo' && fetched.cleanPrices.length < 60))) {
+          try {
+            const proxyFetched = await fetchRange(u.histProxy);
+            if (proxyFetched.cleanPrices.length > fetched.cleanPrices.length) {
+              fetched = proxyFetched;
+            }
+          } catch (_) {}
         }
         const { cleanDates, cleanPrices } = fetched;
         if (cleanPrices.length < 2) throw new Error('sparse');
