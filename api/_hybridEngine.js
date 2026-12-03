@@ -464,12 +464,12 @@ export async function computeLiveHybridModel() {
     equal: chartIndices.map(i => sEq.dd[i]),
   };
 
-  // Monte Carlo (2,000 capped-simplex portfolios in < 8ms)
+  // Monte Carlo (1,200 capped-simplex portfolios in < 5ms, lightweight payload)
   const rng = mulberry32(42);
   const mcVols = [];
   const mcRets = [];
   const mcSharpes = [];
-  for (let k = 0; k < 2000; k++) {
+  for (let k = 0; k < 1200; k++) {
     // Exponential variates -> Dirichlet(1)
     const raw = Array.from({ length: n }, () => -Math.log(Math.max(1e-12, rng())));
     const sum = raw.reduce((a, b) => a + b, 0);

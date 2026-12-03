@@ -8,9 +8,10 @@
     <meta name="description" content="Compare Max Sharpe, Min Volatility, and Equal Weight ETF portfolios side by side with live charts and correlation heatmap.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <link rel="stylesheet" href="/style.css?v=20261203d">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
             background-color: var(--ft-paper);
@@ -981,43 +982,70 @@ function normalizeComparePayload(raw) {
 }
 
 /* ── Load & Render All ── */
+function applyCompareRender(raw) {
+    const data = normalizeComparePayload(raw);
+    compareData = data;
+
+    renderScorecards(data);
+    renderCompareTable(data);
+    renderGrowthChart(data);
+    renderDrawdownChart(data);
+    renderEFChart(data);
+    renderRadarChart(data);
+    renderHeatmap(data);
+    renderWeightChart(data);
+    renderETFStats(data);
+
+    const status = document.getElementById('data-status');
+    const loading = document.getElementById('cmp-loading');
+    const content = document.getElementById('cmp-content');
+    const meta = data.meta;
+    if (status) {
+        status.textContent = `Data: ${meta.start} → ${meta.end} · ${meta.n_days} Trading Days`;
+    }
+    if (loading) loading.style.display = 'none';
+    if (content) content.style.display = 'block';
+}
+
 async function loadCompareData(force = false) {
     const loading = document.getElementById('cmp-loading');
     const content = document.getElementById('cmp-content');
     const status = document.getElementById('data-status');
-    if (loading) loading.style.display = 'flex';
-    if (content) content.style.display = 'none';
-    if (status) status.textContent = 'Loading live data…';
 
-    const url = force ? '/api/compare?force=1' : '/api/compare';
+    let cachedRaw = null;
+    if (!force) {
+        try {
+            const c = localStorage.getItem('etf_optima_hybrid_v1');
+            if (c) {
+                const parsed = JSON.parse(c);
+                if (Date.now() - parsed.ts <= 30 * 60 * 1000 && parsed.data?.portfolios) {
+                    cachedRaw = parsed.data;
+                    applyCompareRender(cachedRaw);
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (!cachedRaw) {
+        if (loading) loading.style.display = 'flex';
+        if (content) content.style.display = 'none';
+        if (status) status.textContent = 'Loading live data…';
+    }
+
+    const url = force ? '/api/compare?refresh=1' : '/api/compare';
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
         if (raw.error) throw new Error(raw.error);
 
-        const data = normalizeComparePayload(raw);
-        compareData = data;
-
-        renderScorecards(data);
-        renderCompareTable(data);
-        renderGrowthChart(data);
-        renderDrawdownChart(data);
-        renderEFChart(data);
-        renderRadarChart(data);
-        renderHeatmap(data);
-        renderWeightChart(data);
-        renderETFStats(data);
-
-        const meta = data.meta;
-        if (status) {
-            status.textContent = `Data: ${meta.start} → ${meta.end} · ${meta.n_days} Trading Days`;
-        }
-
-        if (loading) loading.style.display = 'none';
-        if (content) content.style.display = 'block';
+        try {
+            localStorage.setItem('etf_optima_hybrid_v1', JSON.stringify({ ts: Date.now(), data: raw }));
+        } catch (_) {}
+        applyCompareRender(raw);
 
     } catch (err) {
+        if (cachedRaw) return;
         if (loading) {
             loading.innerHTML = `
                 <div style="text-align:center; color:var(--ft-claret);">

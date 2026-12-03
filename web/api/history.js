@@ -51,14 +51,14 @@ export default async function handler(req, res) {
         if (cleanPrices.length < 2) throw new Error('sparse');
 
         const base = cleanPrices[0];
-        const normalised = cleanPrices.map(p => Number(((p / base) * 100).toFixed(4)));
         const dailyRetRaw = [];
         for (let i = 1; i < cleanPrices.length; i++) {
           dailyRetRaw.push((cleanPrices[i] - cleanPrices[i - 1]) / cleanPrices[i - 1]);
         }
-        const daily_returns = dailyRetRaw.map(r => Number((r * 100).toFixed(4)));
+        // Sparkline only renders last 30 bars, saving ~75% JSON bytes on 5Y queries
+        const daily_returns = dailyRetRaw.slice(-30).map(r => Number((r * 100).toFixed(4)));
 
-        // Compute true sample annualized volatility from period daily returns
+        // Compute true sample annualized volatility from all period daily returns
         const meanR = dailyRetRaw.reduce((a, b) => a + b, 0) / dailyRetRaw.length;
         const varR = dailyRetRaw.reduce((a, b) => a + (b - meanR) ** 2, 0) / Math.max(1, dailyRetRaw.length - 1);
         const annVol = Math.sqrt(varR) * Math.sqrt(TRADING_DAYS) * 100;
@@ -76,14 +76,33 @@ export default async function handler(req, res) {
           const dd = ((p - peak) / peak) * 100;
           if (dd < maxDd) maxDd = dd;
         }
+        const high52w = Math.max(...cleanPrices);
+        const low52w = Math.min(...cleanPrices);
+
+        // Downsample long chart series (2y/5y) to <= 320 points to keep Vercel Hobby transfers slim
+        const stride = Math.max(1, Math.floor(cleanDates.length / 320));
+        const sampledDates = [];
+        const sampledPrices = [];
+        const sampledNorm = [];
+        for (let i = 0; i < cleanDates.length; i += stride) {
+          sampledDates.push(cleanDates[i]);
+          sampledPrices.push(cleanPrices[i]);
+          sampledNorm.push(Number(((cleanPrices[i] / base) * 100).toFixed(4)));
+        }
+        if (sampledDates[sampledDates.length - 1] !== cleanDates[cleanDates.length - 1]) {
+          const last = cleanDates.length - 1;
+          sampledDates.push(cleanDates[last]);
+          sampledPrices.push(cleanPrices[last]);
+          sampledNorm.push(Number(((cleanPrices[last] / base) * 100).toFixed(4)));
+        }
 
         result[u.id] = {
           name: u.name,
           color: u.color,
           ticker_short: u.ticker,
-          dates: cleanDates,
-          prices: cleanPrices,
-          normalised,
+          dates: sampledDates,
+          prices: sampledPrices,
+          normalised: sampledNorm,
           daily_returns,
           current: Number(current.toFixed(2)),
           change: Number(chg.toFixed(2)),
@@ -91,8 +110,8 @@ export default async function handler(req, res) {
           period_return: Number(total_ret.toFixed(2)),
           ann_vol: Number(annVol.toFixed(2)),
           max_dd: Number(maxDd.toFixed(2)),
-          high_52w: Math.max(...cleanPrices),
-          low_52w: Math.min(...cleanPrices),
+          high_52w: high52w,
+          low_52w: low52w,
         };
       } catch (_) {
         const now = new Date().toISOString().split('T')[0];

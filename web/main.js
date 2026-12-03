@@ -673,10 +673,71 @@ function patchProjections(key, amount, execSummary) {
     });
 }
 
-// ─── LIVE PRICES ─────────────────────────────────────────
+// ─── LIVE PRICES & LOCAL CACHE HYDRATION ─────────────────
+function readCache(key, ttlMs) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (Date.now() - parsed.ts > ttlMs) return null;
+        return parsed.data;
+    } catch (_) { return null; }
+}
+function writeCache(key, data) {
+    try {
+        localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+    } catch (_) {}
+}
+
+function applyPriceCards(prices, grid) {
+    if (!Array.isArray(prices) || prices.length === 0 || !grid) return;
+    grid.innerHTML = '';
+
+    const TICKER_TO_KEY = {
+        'GOLDBEES': 'GoldBees', 'MON100': 'Nasdaq100', 'NIFTYBEES': 'NiftyBees',
+        'JUNIORBEES': 'JuniorBees', 'BANKBEES': 'BankBees', 'MID150BEES': 'Mid150Bees',
+        'SILVERBEES': 'SilverBees', 'SETF10GILT': 'GSec10Yr', 'GSEC10IETF': 'GSec10Yr',
+        'LIQUIDBEES': 'LiquidBees', 'ITBEES': 'ITBees', 'PHARMABEES': 'PharmaBees'
+    };
+
+    prices.forEach((item, idx) => {
+        if (item.price) {
+            const num = Number(item.price);
+            const cleanTicker = (item.ticker || '').toUpperCase().replace('.NS', '');
+            const mappedKey = TICKER_TO_KEY[cleanTicker];
+            if (mappedKey) ETF_PRICES[mappedKey] = num;
+            if (item.ticker) ETF_PRICES[item.ticker] = num;
+            if (item.name) ETF_PRICES[item.name] = num;
+            ETF_PRICES[`${cleanTicker}.NS`] = num;
+        }
+        const isUp   = item.pct_change > 0;
+        const isDown = item.pct_change < 0;
+        const cls    = isUp ? 'price-up' : (isDown ? 'price-down' : 'price-neutral');
+        const sign   = isUp ? '+' : '';
+        const icon   = isUp ? '▲' : (isDown ? '▼' : '—');
+
+        const card = document.createElement('div');
+        card.className = 'price-card';
+        card.style.setProperty('--enter-delay', `${Math.min(idx, 6) * 35}ms`);
+        card.innerHTML = `
+            <h3>${item.name}</h3>
+            <span class="ticker">${item.ticker}</span>
+            <div class="price-value">₹${Number(item.price).toFixed(2)}</div>
+            <div class="price-change ${cls}">
+                ${icon} ${sign}${Number(item.change).toFixed(2)} (${sign}${Number(item.pct_change).toFixed(2)}%)
+            </div>
+        `;
+        grid.appendChild(card);
+    });
+    renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
+}
+
 async function loadLivePrices() {
     const grid = document.getElementById('price-grid');
     if (!grid) return;
+
+    const cached = readCache('etf_optima_prices_v1', 5 * 60 * 1000);
+    if (cached) applyPriceCards(cached, grid);
 
     try {
         const controller = new AbortController();
@@ -689,58 +750,11 @@ async function loadLivePrices() {
         const prices = await response.json();
 
         if (!Array.isArray(prices) || prices.length === 0) throw new Error('Empty data');
-
-        grid.innerHTML = '';
-
-        const TICKER_TO_KEY = {
-            'GOLDBEES': 'GoldBees',
-            'MON100': 'Nasdaq100',
-            'NIFTYBEES': 'NiftyBees',
-            'JUNIORBEES': 'JuniorBees',
-            'BANKBEES': 'BankBees',
-            'MID150BEES': 'Mid150Bees',
-            'SILVERBEES': 'SilverBees',
-            'SETF10GILT': 'GSec10Yr',
-            'GSEC10IETF': 'GSec10Yr',
-            'LIQUIDBEES': 'LiquidBees',
-            'ITBEES': 'ITBees',
-            'PHARMABEES': 'PharmaBees'
-        };
-
-        prices.forEach((item, idx) => {
-            if (item.price) {
-                const num = Number(item.price);
-                const cleanTicker = (item.ticker || '').toUpperCase().replace('.NS', '');
-                const mappedKey = TICKER_TO_KEY[cleanTicker];
-                if (mappedKey) ETF_PRICES[mappedKey] = num;
-                if (item.ticker) ETF_PRICES[item.ticker] = num;
-                if (item.name) ETF_PRICES[item.name] = num;
-                ETF_PRICES[`${cleanTicker}.NS`] = num;
-            }
-            const isUp   = item.pct_change > 0;
-            const isDown = item.pct_change < 0;
-            const cls    = isUp ? 'price-up' : (isDown ? 'price-down' : 'price-neutral');
-            const sign   = isUp ? '+' : '';
-            const icon   = isUp ? '▲' : (isDown ? '▼' : '—');
-
-            const card = document.createElement('div');
-            card.className = 'price-card';
-            card.style.setProperty('--enter-delay', `${Math.min(idx, 6) * 35}ms`);
-            card.innerHTML = `
-                <h3>${item.name}</h3>
-                <span class="ticker">${item.ticker}</span>
-                <div class="price-value">₹${Number(item.price).toFixed(2)}</div>
-                <div class="price-change ${cls}">
-                    ${icon} ${sign}${Number(item.change).toFixed(2)} (${sign}${Number(item.pct_change).toFixed(2)}%)
-                </div>
-            `;
-            grid.appendChild(card);
-        });
-
-        // Re-render all mounted calculator tabs with fresh live prices
-        renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
+        writeCache('etf_optima_prices_v1', prices);
+        applyPriceCards(prices, grid);
 
     } catch (err) {
+        if (cached) return;
         let msg = 'Could not load live prices.';
         if (err.name === 'AbortError') msg = 'Request timed out. NSE trading hours: Mon–Fri, 9:15 AM – 3:30 PM IST.';
         else if (err.message && err.message.includes('HTTP')) msg = `Server error (${err.message}).`;
@@ -893,44 +907,52 @@ function syncSiteMetrics() {
     }
 }
 
+function applyHybridModelPayload(data) {
+    if (!data?.portfolios) return;
+    if (data.livePrices) {
+        Object.entries(data.livePrices).forEach(([k, v]) => {
+            if (v > 0) ETF_PRICES[k] = Number(v);
+        });
+    }
+
+    ['maxsharpe', 'minvol', 'equal'].forEach((key) => {
+        const src = data.portfolios[key];
+        if (!src) return;
+        const m = src.metrics || {};
+        PORTFOLIOS[key].returnRate = (m.return ?? PORTFOLIOS[key].returnRate * 100) / 100;
+        PORTFOLIOS[key].vol = (m.vol ?? PORTFOLIOS[key].vol * 100) / 100;
+        PORTFOLIOS[key].sharpe = m.sharpe ?? PORTFOLIOS[key].sharpe;
+        PORTFOLIOS[key].sortino = m.sortino ?? PORTFOLIOS[key].sortino;
+        PORTFOLIOS[key].drawdown = (m.max_dd ?? PORTFOLIOS[key].drawdown * 100) / 100;
+        PORTFOLIOS[key].cvar95 = (m.cvar_95 ?? PORTFOLIOS[key].cvar95 * 100) / 100;
+
+        if (src.weights) {
+            const rebuilt = Object.entries(ASSET_META).map(([short, meta]) => ({
+                name: short,
+                pct: Number(((src.weights[short] || 0) / 100).toFixed(4)),
+                color: meta.color,
+                ticker: meta.ticker,
+            })).sort((a, b) => b.pct - a.pct);
+            PORTFOLIOS[key].allocations = rebuilt;
+        }
+    });
+
+    mountedTabs.clear();
+    syncSiteMetrics();
+    renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
+}
+
 async function loadHybridModel() {
+    const cached = readCache('etf_optima_hybrid_v1', 30 * 60 * 1000);
+    if (cached) applyHybridModelPayload(cached);
+
     try {
         const resp = await fetch('/api/compare');
         if (!resp.ok) return;
         const data = await resp.json();
         if (!data?.portfolios) return;
-
-        if (data.livePrices) {
-            Object.entries(data.livePrices).forEach(([k, v]) => {
-                if (v > 0) ETF_PRICES[k] = Number(v);
-            });
-        }
-
-        ['maxsharpe', 'minvol', 'equal'].forEach((key) => {
-            const src = data.portfolios[key];
-            if (!src) return;
-            const m = src.metrics || {};
-            PORTFOLIOS[key].returnRate = (m.return ?? PORTFOLIOS[key].returnRate * 100) / 100;
-            PORTFOLIOS[key].vol = (m.vol ?? PORTFOLIOS[key].vol * 100) / 100;
-            PORTFOLIOS[key].sharpe = m.sharpe ?? PORTFOLIOS[key].sharpe;
-            PORTFOLIOS[key].sortino = m.sortino ?? PORTFOLIOS[key].sortino;
-            PORTFOLIOS[key].drawdown = (m.max_dd ?? PORTFOLIOS[key].drawdown * 100) / 100;
-            PORTFOLIOS[key].cvar95 = (m.cvar_95 ?? PORTFOLIOS[key].cvar95 * 100) / 100;
-
-            if (src.weights) {
-                const rebuilt = Object.entries(ASSET_META).map(([short, meta]) => ({
-                    name: short,
-                    pct: Number(((src.weights[short] || 0) / 100).toFixed(4)),
-                    color: meta.color,
-                    ticker: meta.ticker,
-                })).sort((a, b) => b.pct - a.pct);
-                PORTFOLIOS[key].allocations = rebuilt;
-            }
-        });
-
-        mountedTabs.clear();
-        syncSiteMetrics();
-        renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
+        writeCache('etf_optima_hybrid_v1', data);
+        applyHybridModelPayload(data);
     } catch (_) {}
 }
 

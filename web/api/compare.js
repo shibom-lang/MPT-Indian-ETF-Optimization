@@ -10,7 +10,7 @@ export default async function handler(req, res) {
   if (forceRefresh) {
     res.setHeader('Cache-Control', 'no-store');
   } else {
-    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=900, stale-while-revalidate=1800');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=7200');
   }
 
   try {
