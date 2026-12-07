@@ -547,7 +547,7 @@ function patchExecutionSchedule(key, capital) {
             if (el) el.textContent = txt;
         };
         setSummary('invested', fmtCurrencyExact(totalInvested));
-        setSummary('drift', `Drift: ${trackingDrift}%`);
+        setSummary('drift', `Uninvested Cash: ${trackingDrift}%`);
         setSummary('capital', fmtCurrencyExact(capital));
         setSummary('card-invested', fmtCurrencyExact(totalInvested));
         setSummary('cash', fmtCurrencyExact(cashRemainder));

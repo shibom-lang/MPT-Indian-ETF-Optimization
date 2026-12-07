@@ -68,6 +68,7 @@ export async function fetchLiveRbiTbillRate() {
 }
 export const TRADING_DAYS = 252;
 export const MAX_WEIGHT = 0.45;
+export const MIN_HISTORY_OBS = 30;
 export const HYBRID_ALPHA = 0.35;    // 65% LT anchor + 35% EWMA recent dynamics
 export const EWMA_HALFLIFE_RET = 126;
 export const EWMA_HALFLIFE_COV = 63;
@@ -209,16 +210,76 @@ function cleanWeights(w) {
   return c.map(x => x / s);
 }
 
+/** Symmetrize and project covariance matrix onto PSD cone via Jacobi eigenvalues */
+export function projectPsdMatrix(mat, floor = 1e-8) {
+  const n = mat.length;
+  const A = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => 0.5 * (mat[i][j] + mat[j][i]))
+  );
+  const V = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))
+  );
+
+  const maxRotations = Math.max(60, 15 * n * n);
+  for (let rot = 0; rot < maxRotations; rot++) {
+    let maxOff = 0, p = 0, q = 1;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const aij = Math.abs(A[i][j]);
+        if (aij > maxOff) {
+          maxOff = aij; p = i; q = j;
+        }
+      }
+    }
+    if (maxOff < 1e-12) break;
+    const app = A[p][p], aqq = A[q][q], apq = A[p][q];
+    const tau = (aqq - app) / (2 * apq);
+    const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+    const c = 1 / Math.sqrt(1 + t * t);
+    const s = t * c;
+
+    A[p][p] = app - t * apq;
+    A[q][q] = aqq + t * apq;
+    A[p][q] = A[q][p] = 0;
+    for (let k = 0; k < n; k++) {
+      if (k === p || k === q) continue;
+      const akp = A[k][p], akq = A[k][q];
+      A[k][p] = A[p][k] = c * akp - s * akq;
+      A[k][q] = A[q][k] = s * akp + c * akq;
+    }
+    for (let k = 0; k < n; k++) {
+      const vkp = V[k][p], vkq = V[k][q];
+      V[k][p] = c * vkp - s * vkq;
+      V[k][q] = s * vkp + c * vkq;
+    }
+  }
+
+  const eigVals = Array.from({ length: n }, (_, i) => Math.max(floor, A[i][i]));
+  return Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => {
+      let s = 0;
+      for (let k = 0; k < n; k++) s += V[i][k] * eigVals[k] * V[j][k];
+      return s;
+    })
+  );
+}
+
 /** Projected Gradient Ascent/Descent with multi-start over capped simplex */
 export function optimizePortfoliosJS(mu, Sigma, rf = RISK_FREE_RATE, cap = MAX_WEIGHT) {
   const n = mu.length;
+  if (n <= 0) {
+    throw new Error('Cannot optimize an empty asset universe (n == 0).');
+  }
+  if (n * cap < 1 - 1e-9) {
+    throw new Error(`Infeasible weight cap: ${n} assets * ${(cap * 100).toFixed(0)}% < 100%.`);
+  }
   const portRet = w => dot(w, mu);
   const portVar = w => Math.max(1e-12, dot(w, matVec(Sigma, w)));
   const portVol = w => Math.sqrt(portVar(w));
   const portSharpe = w => (portRet(w) - rf) / portVol(w);
 
   function solve(objFn, gradFn, seeds) {
-    let bestW = seeds[0];
+    let bestW = projectCappedSimplex(seeds[0], cap);
     let bestVal = objFn(bestW);
 
     for (const seed of seeds) {
@@ -254,19 +315,25 @@ export function optimizePortfoliosJS(mu, Sigma, rf = RISK_FREE_RATE, cap = MAX_W
     return cleanWeights(bestW);
   }
 
+  const buildCapSeed = (ordered) => {
+    const s = Array(n).fill(0);
+    let rem = 1.0;
+    for (const item of ordered) {
+      const alloc = Math.min(cap, rem);
+      s[item.i] = alloc;
+      rem -= alloc;
+      if (rem <= 1e-12) break;
+    }
+    return projectCappedSimplex(s, cap);
+  };
+
   const wEq = Array(n).fill(1 / n);
   const assetSharpeOrder = mu.map((m, i) => ({ s: (m - rf) / Math.sqrt(Sigma[i][i] || 1e-6), i }))
     .sort((a, b) => b.s - a.s);
-  const wTopSeed = Array(n).fill(0);
-  wTopSeed[assetSharpeOrder[0].i] = 0.45;
-  wTopSeed[assetSharpeOrder[1].i] = 0.45;
-  wTopSeed[assetSharpeOrder[2].i] = 0.10;
+  const wTopSeed = buildCapSeed(assetSharpeOrder);
 
   const lowVolOrder = Sigma.map((row, i) => ({ v: row[i], i })).sort((a, b) => a.v - b.v);
-  const wLowVolSeed = Array(n).fill(0);
-  wLowVolSeed[lowVolOrder[0].i] = 0.45;
-  wLowVolSeed[lowVolOrder[1].i] = 0.45;
-  wLowVolSeed[lowVolOrder[2].i] = 0.10;
+  const wLowVolSeed = buildCapSeed(lowVolOrder);
 
   const wSharpe = solve(
     w => -portSharpe(w),
@@ -327,13 +394,25 @@ export async function computeLiveHybridModel() {
     }
 
     const cleaned = cleanSplitArtifacts(histPoints);
-    return { meta: u, points: cleaned, livePrice };
+    if (cleaned.length < MIN_HISTORY_OBS + 1) {
+      return { meta: u, excluded: true, obsCount: cleaned.length };
+    }
+    return { meta: u, points: cleaned, livePrice, excluded: false };
   });
 
-  const [rfInfo, resolved] = await Promise.all([
+  const [rfInfo, rawResolved] = await Promise.all([
     fetchLiveRbiTbillRate(),
     Promise.all(fetchJobs),
   ]);
+  const excludedAssets = rawResolved.filter(r => r.excluded).map(r => ({
+    id: r.meta.id,
+    short: r.meta.short,
+    obs: r.obsCount,
+  }));
+  const resolved = rawResolved.filter(r => !r.excluded);
+  if (resolved.length * MAX_WEIGHT < 1 - 1e-9) {
+    throw new Error(`Insufficient eligible ETFs (${resolved.length}) to satisfy ${(MAX_WEIGHT * 100).toFixed(0)}% cap.`);
+  }
   const liveRf = rfInfo.rate;
   const n = resolved.length;
   const tickers = resolved.map(r => r.meta.short);
@@ -424,14 +503,14 @@ export async function computeLiveHybridModel() {
     }
   }
 
-  // Blend LT shrunk + EWMA covariance + ridge
-  const Sigma = Array.from({ length: n }, (_, i) =>
+  // Blend LT shrunk + EWMA covariance and project onto PSD cone
+  const SigmaRaw = Array.from({ length: n }, (_, i) =>
     Array.from({ length: n }, (_, j) => {
       const ltShrunk = i === j ? covLT[i][j] : (1 - SHRINK_DELTA) * covLT[i][j];
-      const blended = (1 - HYBRID_ALPHA) * ltShrunk + HYBRID_ALPHA * covEW[i][j];
-      return i === j ? Math.max(1e-6, blended) : blended;
+      return (1 - HYBRID_ALPHA) * ltShrunk + HYBRID_ALPHA * covEW[i][j];
     })
   );
+  const Sigma = projectPsdMatrix(SigmaRaw, 1e-8);
 
   const { wSharpe, wMinVol, wEqual } = optimizePortfoliosJS(muHybrid, Sigma, liveRf, MAX_WEIGHT);
 
@@ -471,10 +550,9 @@ export async function computeLiveHybridModel() {
     const v = Math.sqrt(Math.max(1e-12, dot(w, matVec(Sigma, w))));
     const sharpe = (r - liveRf) / v;
 
-    const downs = sObj.portDaily.filter(x => x < 0);
-    const meanDown = downs.reduce((a, b) => a + b, 0) / (downs.length || 1);
-    const downVar = downs.reduce((a, b) => a + (b - meanDown) ** 2, 0) / Math.max(1, downs.length - 1);
-    const downVol = Math.sqrt(downVar) * Math.sqrt(TRADING_DAYS) || 1e-6;
+    // True Sortino downside semi-deviation below 0% MAR across all trading days
+    const downSqSum = sObj.portDaily.reduce((a, x) => a + (x < 0 ? x * x : 0), 0);
+    const downVol = Math.sqrt(downSqSum / (sObj.portDaily.length || 1)) * Math.sqrt(TRADING_DAYS) || 1e-6;
     const sortino = (r - liveRf) / downVol;
 
     const mddPct = Math.min(...sObj.dd);
@@ -602,6 +680,7 @@ export async function computeLiveHybridModel() {
       rf: Number((liveRf * 100).toFixed(2)),
       rf_raw: Number((liveRf * 100).toFixed(4)),
       rf_source: rfInfo.source,
+      excluded: excludedAssets,
     },
     tickers,
     colors,

@@ -278,6 +278,33 @@ def test_portfolio_daily_series_handles_staggered_ipo():
     assert abs(s.iloc[2] - (0.6 * 0.01 + 0.4 * 0.03)) < 1e-10
 
 
+def test_sortino_repeated_losses_semi_deviation():
+    """Identical repeated losses (-1%, -1%, +2%, +2%) must yield finite 11.22% downside vol."""
+    dr = pd.DataFrame({'A': [-0.01, -0.01, 0.02, 0.02]})
+    sr = port_sortino(np.array([1.0]), np.array([0.20]), dr, ['A'], rf=0.0)
+    expected_down_vol = np.sqrt(((0.01**2 + 0.01**2) / 4.0) * 252)  # ~0.11225
+    assert abs(expected_down_vol - 0.1122497) < 1e-5
+    assert abs(sr - (0.20 / expected_down_vol)) < 1e-4
+
+
+def test_infeasible_cap_raises():
+    """2 assets with a 45% cap cannot sum to 100% and must raise ValueError; 3 assets succeed."""
+    mu2 = np.array([0.12, 0.10])
+    sig2 = np.eye(2) * 0.04
+    raised = False
+    try:
+        optimize_portfolios(mu2, sig2, 2, rf=0.06, max_weight=0.45, verbose=False)
+    except ValueError:
+        raised = True
+    assert raised, "Expected ValueError when n * max_weight < 1.0"
+
+    mu3 = np.array([0.14, 0.11, 0.08])
+    sig3 = np.eye(3) * 0.04
+    opts = optimize_portfolios(mu3, sig3, 3, rf=0.06, max_weight=0.45, verbose=False)
+    assert abs(opts['w_sharpe'].sum() - 1.0) < 1e-5
+    assert np.all(opts['w_sharpe'] <= 0.45 + 1e-5)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Runner (allows `python tests/test_optimizer.py`)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -309,6 +336,8 @@ if __name__ == '__main__':
         test_monte_carlo_best_idx_valid,
         test_hybrid_reacts_to_sustained_drawdown,
         test_portfolio_daily_series_handles_staggered_ipo,
+        test_sortino_repeated_losses_semi_deviation,
+        test_infeasible_cap_raises,
     ]
 
     passed = failed = 0

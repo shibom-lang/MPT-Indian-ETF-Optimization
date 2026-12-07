@@ -412,12 +412,13 @@ def port_sortino(w, mu, daily_returns, tickers, rf=RISK_FREE_RATE):
     Returns:
         float: Annualised Sortino ratio.
     """
-    port_daily = daily_returns[tickers].dot(pd.Series(w, index=tickers))
-    downside   = port_daily[port_daily < 0]
-    if len(downside) < 2:
+    port_daily = daily_returns[tickers].dot(pd.Series(w, index=tickers)).dropna()
+    if len(port_daily) < 2:
         return 0.0
-    downside_vol = downside.std() * np.sqrt(TRADING_DAYS)
-    ann_ret      = port_return(w, mu)
+    # True Sortino downside semi-deviation below 0% MAR across all trading days
+    downside_sq = np.minimum(0.0, port_daily.values) ** 2
+    downside_vol = float(np.sqrt(np.mean(downside_sq)) * np.sqrt(TRADING_DAYS))
+    ann_ret = port_return(w, mu)
     return (ann_ret - rf) / downside_vol if downside_vol > 1e-10 else 0.0
 
 
@@ -509,6 +510,10 @@ def optimize_portfolios(mu, Sigma, n, rf=RISK_FREE_RATE,
     """
     if n <= 0:
         raise ValueError("Cannot optimize an empty asset universe (n == 0).")
+    if n * max_weight < 1.0 - 1e-9:
+        raise ValueError(
+            f"Infeasible weight cap: {n} assets * {max_weight:.0%} = {n * max_weight:.0%} < 100%."
+        )
     constraints = [{'type': 'eq', 'fun': lambda w: np.sum(w) - 1}]
     bounds      = tuple((0.0, max_weight) for _ in range(n))
     w0          = np.array([1 / n] * n)
