@@ -390,7 +390,7 @@ export async function computeLiveHybridModel() {
     }
 
     if (histPoints.length < 2) {
-      throw new Error(`Insufficient history for ${u.id}`);
+      return { meta: u, excluded: true, obsCount: histPoints.length };
     }
 
     const cleaned = cleanSplitArtifacts(histPoints);
@@ -552,8 +552,8 @@ export async function computeLiveHybridModel() {
 
     // True Sortino downside semi-deviation below 0% MAR across all trading days
     const downSqSum = sObj.portDaily.reduce((a, x) => a + (x < 0 ? x * x : 0), 0);
-    const downVol = Math.sqrt(downSqSum / (sObj.portDaily.length || 1)) * Math.sqrt(TRADING_DAYS) || 1e-6;
-    const sortino = (r - liveRf) / downVol;
+    const downVol = Math.sqrt(downSqSum / (sObj.portDaily.length || 1)) * Math.sqrt(TRADING_DAYS);
+    const sortino = downVol > 1e-10 ? (r - liveRf) / downVol : 0;
 
     const mddPct = Math.min(...sObj.dd);
     const calmar = Math.abs(mddPct) > 1e-6 ? r / (Math.abs(mddPct) / 100) : 0;
