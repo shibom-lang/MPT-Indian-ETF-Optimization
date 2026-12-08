@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-    <link rel="stylesheet" href="/style.css?v=20261203d">
+    <link rel="stylesheet" href="/style.css?v=20261207m">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         body {
@@ -48,11 +48,11 @@
                 border-bottom-color: var(--ft-navy);
             }
         }
-        @media (max-width: 760px) {
-            header.dash-header { padding: 0.75rem 1rem !important; flex-wrap: wrap; gap: 8px; }
+        @media (max-width: 900px) {
+            header.dash-header { position: static; padding: 0.75rem 1rem !important; flex-wrap: wrap; gap: 8px; }
             .dash-header nav { display: flex; flex-wrap: wrap; gap: 8px 12px !important; align-items: center; width: 100%; }
             .dash-header nav a { margin-left: 0; font-size: 0.72rem !important; display: inline-block !important; white-space: nowrap; }
-            .cmp-main { padding: 1.25rem 1rem 3rem; max-width: 100%; overflow-x: clip; }
+
             .section-head { flex-wrap: wrap; gap: 8px; }
         }
 
@@ -63,6 +63,7 @@
 
         /* ── Widget ── */
         .widget {
+            min-width: 0;
             background: var(--ft-paper-card);
             border: 1px solid var(--ft-border);
             border-radius: var(--radius-sm); padding: 1.35rem 1.5rem;
@@ -288,6 +289,44 @@
         @media (prefers-reduced-motion: reduce) {
             .view-tab:active, .regen-btn:active { transform: none; }
         }
+
+        @media (max-width: 760px) {
+            .cmp-main { padding: 1.25rem 1rem 3rem; }
+            .chart-grid-2, .scorecard-grid { grid-template-columns: minmax(0, 1fr); }
+            .widget { padding: 1rem; }
+            .chart-wrap canvas { max-width: 100%; }
+            .chart-wrap { min-width: 0; width: 100%; }
+            .cmp-table { display: block; }
+            .cmp-table thead {
+                position: absolute; width: 1px; height: 1px;
+                overflow: hidden; clip-path: inset(50%);
+            }
+            .cmp-table tbody { display: block; }
+            .cmp-table tbody tr {
+                display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: .65rem .4rem; padding: .85rem 0;
+                border-bottom: 1px solid var(--ft-border);
+            }
+            .cmp-table tbody td {
+                display: block; padding: 0; border: 0; text-align: left;
+                overflow-wrap: anywhere;
+            }
+            .cmp-table tbody td:first-child { grid-column: 1 / -1; }
+            .cmp-table td[data-label]::before {
+                content: attr(data-label); display: block; margin-bottom: .2rem;
+                font: 600 .72rem/1.3 'Inter', sans-serif; color: var(--ft-text-muted);
+            }
+        }
+
+        .correlation-picker { display: none; }
+        @media (max-width: 760px) {
+            #heatmap-container .correlation-matrix { display: none !important; }
+            .correlation-picker { display: block; }
+            .correlation-picker select { width: 100%; margin: .35rem 0 .75rem; padding: .5rem; font: inherit; }
+            .correlation-values { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .4rem; }
+            .correlation-values > div { padding: .4rem; border-radius: 3px; font-size: .8rem; }
+            .correlation-values strong { display: block; }
+        }
     </style>
 </head>
 <body>
@@ -387,10 +426,10 @@
         <div class="chart-grid-2" style="margin-bottom:1.5rem;">
             <div class="widget">
                 <div class="widget-title">Portfolio Risk Radar</div>
-                <div class="chart-wrap chart-h300" style="display:flex; align-items:center; justify-content:center;">
-                    <canvas id="radarChart" style="max-width:320px;"></canvas>
+                <div class="chart-wrap chart-h300" style="max-width:360px; margin-inline:auto;">
+                    <canvas id="radarChart"></canvas>
                 </div>
-                <p style="font-size:0.75rem; color:var(--ft-text-muted); margin-top:0.5rem; text-align:center;">All metrics normalised 0–10 (higher = better for return/sharpe; lower = better for vol/dd)</p>
+                <p style="font-size:0.75rem; color:var(--ft-text-muted); margin-top:0.5rem; text-align:center;">Scores range from 0 to 10. Higher scores indicate higher returns or ratios, lower volatility, or smaller drawdowns.</p>
             </div>
             <div class="widget">
                 <div class="widget-title">11×11 ETF Correlation Heatmap</div>
@@ -576,7 +615,7 @@ function renderCompareTable(data) {
             const isBest = v === bestVal;
             const portColor = key === 'sh' ? 'best-gold' : key === 'mv' ? 'best-blue' : '';
             const numClass = typeof v === 'number' && v < 0 ? 'neg-val' : '';
-            return `<td class="${isBest ? `best-cell ${portColor}` : numClass}">
+            return `<td data-label="${{sh: 'Max Sharpe', mv: 'Min Volatility', eq: 'Equal Weight'}[key]}" class="${isBest ? `best-cell ${portColor}` : numClass}">
                 ${row.fmt(v)} ${isBest ? '✓' : ''}
             </td>`;
         };
@@ -783,8 +822,8 @@ function renderRadarChart(data) {
             type: 'radar',
             data: { labels, datasets },
             options: {
-                responsive: true, maintainAspectRatio: true,
-                plugins: { legend: { display: false } },
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
                 scales: {
                     r: {
                         min: 0, max: 10,
@@ -822,7 +861,11 @@ function renderHeatmap(data) {
     const rowLblW = 58;
     const totalW = rowLblW + n * size + n * 3;
     const html = `
-        <div style="display:grid; grid-template-columns: ${rowLblW}px repeat(${n}, ${size}px); gap:3px; min-width:${totalW}px; align-items:center; justify-content:start; font-size:0.68rem;">
+        <div class="correlation-picker">
+            <label>Correlations with<select>${labels.map((label, index) => `<option value="${index}">${label}</option>`).join('')}</select></label>
+            <div class="correlation-values"></div>
+        </div>
+        <div class="correlation-matrix" style="display:grid; grid-template-columns: ${rowLblW}px repeat(${n}, ${size}px); gap:3px; min-width:${totalW}px; align-items:center; justify-content:start; font-size:0.68rem;">
             <div></div>
             ${labels.map(l => `<div style="text-align:center; color:var(--ft-navy); font-weight:700; padding:3px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${l}">${shortLbl(l)}</div>`).join('')}
             ${matrix.map((row, ri) => `
@@ -837,6 +880,15 @@ function renderHeatmap(data) {
             <strong style="color:var(--ft-green);">Green</strong> = positive co-movement · <strong style="color:var(--ft-claret);">Red/Claret</strong> = negative correlation (effective hedging)
         </div>`;
     container.innerHTML = html;
+    const picker = container.querySelector('select');
+    const updateValues = () => {
+        const row = matrix[picker.selectedIndex] || [];
+        container.querySelector('.correlation-values').innerHTML = row.map((v, i) =>
+            `<div style="background:${valToColor(v)};color:${Math.abs(v) > 0.45 ? '#fff' : 'var(--ft-navy)'}">${labels[i]}<strong>${v.toFixed(2)}</strong></div>`
+        ).join('');
+    };
+    picker.addEventListener('change', updateValues);
+    updateValues();
 }
 
 /* ── Weight Bar Chart ── */
@@ -992,6 +1044,9 @@ function applyCompareRender(raw) {
     const data = normalizeComparePayload(raw);
     compareData = data;
 
+    // Chart.js measures its parent during initialization.
+    const content = document.getElementById('cmp-content');
+    content.style.display = 'block';
     renderScorecards(data);
     renderCompareTable(data);
     renderGrowthChart(data);
@@ -1004,13 +1059,11 @@ function applyCompareRender(raw) {
 
     const status = document.getElementById('data-status');
     const loading = document.getElementById('cmp-loading');
-    const content = document.getElementById('cmp-content');
     const meta = data.meta;
     if (status) {
         status.textContent = `Data: ${meta.start} → ${meta.end} · ${meta.n_days} Trading Days`;
     }
     if (loading) loading.style.display = 'none';
-    if (content) content.style.display = 'block';
 }
 
 async function loadCompareData(force = false) {
@@ -1052,6 +1105,7 @@ async function loadCompareData(force = false) {
 
     } catch (err) {
         if (cachedRaw) return;
+        if (content) content.style.display = 'none';
         if (loading) {
             loading.innerHTML = `
                 <div style="text-align:center; color:var(--ft-claret);">

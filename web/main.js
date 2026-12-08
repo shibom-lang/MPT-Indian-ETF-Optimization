@@ -965,6 +965,22 @@ async function loadHybridModel() {
 
 // ─── INITIALIZATION ──────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+    const menu = document.querySelector('.mobile-menu-toggle');
+    const navigation = document.getElementById('main-navigation');
+    const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+    menu.addEventListener('click', () => {
+        menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
+    });
+    navigation.addEventListener('click', event => {
+        if (event.target.closest('a, button')) closeMenu();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+            closeMenu();
+            menu.focus();
+        }
+    });
+
     updateSliderFill(currentAmount);
     syncQuickButtons(currentAmount);
     syncSiteMetrics();

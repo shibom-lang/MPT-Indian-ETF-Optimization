@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-    <link rel="stylesheet" href="/style.css?v=20261203d">
+    <link rel="stylesheet" href="/style.css?v=20261207m">
     <style>
         :root {
             color-scheme: light; /* Ensures iOS Safari/Chrome forces light native form controls */
@@ -269,7 +269,7 @@
             border-radius: var(--radius-xs);
             font-size: 12.5px;
             background: #FFFFFF;
-            color: var(--ft-text);
+            color: var(--ft-navy);
         }
         .btn-save-portfolio {
             background: var(--ft-navy);
@@ -356,6 +356,14 @@
             color: var(--ft-text-muted);
             line-height: 1.45;
         }
+
+        @media (max-width: 640px) {
+            .portfolio-save-controls { min-width: 0; flex-basis: 100%; }
+            .portfolio-name-input { min-width: 0; flex-basis: 100%; }
+            .portfolio-name-input, .auth-input { font-size: 16px; }
+            .amount-words-preview { flex-wrap: wrap; }
+            dialog#auth-modal { margin: auto; max-height: 90dvh; overflow-y: auto; }
+        }
     </style>
 </head>
 
@@ -369,7 +377,8 @@
             </div>
             <div class="header-container">
                 <a href="/" class="logo">ETF Optima</a>
-                <nav>
+                <button type="button" class="mobile-menu-toggle" aria-expanded="false" aria-controls="main-navigation">Menu</button>
+                <nav id="main-navigation" aria-label="Main navigation">
                     <a href="#calculator">Calculator</a>
                     <a href="#results">Results</a>
                     <a href="#how-it-works">Methodology</a>
