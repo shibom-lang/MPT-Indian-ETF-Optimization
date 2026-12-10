@@ -14,6 +14,19 @@
     <noscript><link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;0,6..72,800;1,6..72,400&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <link rel="stylesheet" href="/style.css?v=20261207m">
     <style>
+        .market-summary {
+          display: flex; flex-wrap: wrap; gap: 0.35rem 1.5rem;
+          margin: 0 0 0.55rem; padding: 0 0 0.5rem;
+          border-bottom: 1px solid var(--ft-border-subtle);
+          color: var(--ft-text-muted); font-size: 0.75rem; line-height: 1.35;
+        }
+        .market-summary > div { display: flex; align-items: baseline; gap: 0.4rem; }
+        .market-summary dd { margin: 0; color: var(--ft-navy); font-weight: 600; font-variant-numeric: tabular-nums; }
+        @media (max-width: 560px) {
+          .market-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.75rem; }
+          .market-summary > div { display: block; }
+        }
+
         :root {
             color-scheme: light; /* Ensures iOS Safari/Chrome forces light native form controls */
         }
@@ -371,10 +384,10 @@
     <!-- FINANCIAL TIMES EDITORIAL MASTHEAD -->
     <header>
         <div class="container">
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--ft-text-muted); text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 8px; border-bottom: 1px solid var(--ft-border-subtle); margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-                <span>NSE Research Dispatch · Series 15 Quantitative Analysis</span>
-                <span id="live-rf-banner">Built-in model snapshot · T-bill benchmark 6.11% per year · Up to 45% per ETF for Max Sharpe and Minimum Volatility</span>
-            </div>
+            <dl class="market-summary">
+                <div><dt>Market data through</dt><dd id="market-data-through">—</dd></div>
+                <div><dt title="Annualised yield on the RBI 91-day Treasury bill">RBI T-bill risk-free rate</dt><dd id="market-risk-free-rate">—</dd></div>
+            </dl>
             <div class="header-container">
                 <a href="/" class="logo">ETF Optima</a>
                 <button type="button" class="mobile-menu-toggle" aria-expanded="false" aria-controls="main-navigation">Menu</button>

@@ -834,21 +834,6 @@ function copyOrderBasket(key) {
 }
 
 // ─── HYBRID ENGINE LIVE SYNC ────────────────────────────
-function formatModelBanner(data, fromCache) {
-    if (!data) return 'Built-in model snapshot · T-bill benchmark 6.11% per year · Up to 45% per ETF for Max Sharpe and Minimum Volatility';
-
-    const { end, rf, rf_source } = data.meta || {};
-    const cap = data.hybrid_config?.max_weight;
-    const source = fromCache || data.stale_fallback ? 'Saved market data' : 'Market data';
-    const fields = [end ? `${source} through ${end}` : source];
-    if (Number.isFinite(rf)) {
-        const cachedRate = /cached|fallback/i.test(rf_source || '') ? ' (fallback)' : '';
-        fields.push(`91-day T-bill benchmark ${rf.toFixed(2)}% per year${cachedRate}`);
-    }
-    if (Number.isFinite(cap)) fields.push(`Up to ${Number((cap * 100).toFixed(4))}% per ETF for Max Sharpe and Minimum Volatility`);
-    return fields.join(' · ');
-}
-
 function syncSiteMetrics(data, fromCache = false) {
     const sh = PORTFOLIOS.maxsharpe;
     const mv = PORTFOLIOS.minvol;
@@ -859,8 +844,13 @@ function syncSiteMetrics(data, fromCache = false) {
         if (el) el.innerHTML = html;
     };
     const alpha = ((sh.returnRate * 100) - liveRfPct).toFixed(2);
-    const banner = document.getElementById('live-rf-banner');
-    if (banner) banner.textContent = formatModelBanner(data, fromCache);
+    const { end, rf, rf_source } = data?.meta || {};
+    const hasLiveRate = !fromCache && !data?.stale_fallback && Number.isFinite(rf)
+        && /^RBI (?:RSS )?Live\b/i.test(rf_source || '');
+    const dateField = document.getElementById('market-data-through');
+    const rateField = document.getElementById('market-risk-free-rate');
+    if (dateField) dateField.textContent = end || '—';
+    if (rateField) rateField.textContent = hasLiveRate ? `${rf.toFixed(2)}% per year` : '—';
     setHtml('sharpe-rf-note', `${liveRfPct.toFixed(2)}% p.a. RBI 91D T-Bill`);
     setHtml('hero-ret-val', `${(sh.returnRate * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-green);">+${alpha}% α</span>`);
     setHtml('hero-vol-val', `${(sh.vol * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span>`);
