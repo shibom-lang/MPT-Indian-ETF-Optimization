@@ -177,9 +177,17 @@ function seriesToDailyMap(points) {
 /** Exact projection onto capped simplex { w : sum(w) = 1, 0 <= w_i <= cap } */
 export function projectCappedSimplex(v, cap = MAX_WEIGHT) {
   const n = v.length;
+  if (n === 0) return [];
+  if (n * cap < 1 - 1e-9) {
+    throw new Error(`Infeasible weight cap: ${n} assets * ${(cap * 100).toFixed(0)}% < 100%.`);
+  }
+  if (!v.every(Number.isFinite)) {
+    throw new Error("Non-finite value in projectCappedSimplex.");
+  }
+
   let lo = Math.min(...v) - cap;
   let hi = Math.max(...v);
-  for (let iter = 0; iter < 55; iter++) {
+  for (let iter = 0; iter < 80; iter++) {
     const mid = 0.5 * (lo + hi);
     let sum = 0;
     for (let i = 0; i < n; i++) {
@@ -187,11 +195,31 @@ export function projectCappedSimplex(v, cap = MAX_WEIGHT) {
     }
     if (sum > 1.0) lo = mid;
     else hi = mid;
+    if (hi - lo <= 1e-15 * Math.max(1, Math.abs(lo), Math.abs(hi))) break;
   }
   const lambda = 0.5 * (lo + hi);
   const w = v.map(x => Math.max(0, Math.min(cap, x - lambda)));
-  const s = w.reduce((a, b) => a + b, 0) || 1;
-  return w.map(x => (x < 1e-5 ? 0 : x / s)).map((x, _, arr) => x / arr.reduce((a, b) => a + b, 0));
+
+  // Absorb tiny bisection residual only into coordinates with slack so [0, cap] holds strictly.
+  let rem = 1.0 - w.reduce((a, b) => a + b, 0);
+  if (Math.abs(rem) > 1e-15) {
+    for (let pass = 0; pass < 3 && Math.abs(rem) > 1e-15; pass++) {
+      const slackIdx = [];
+      for (let i = 0; i < n; i++) {
+        if ((rem > 0 && w[i] < cap) || (rem < 0 && w[i] > 0)) {
+          slackIdx.push(i);
+        }
+      }
+      if (slackIdx.length === 0) break;
+      const share = rem / slackIdx.length;
+      for (const i of slackIdx) {
+        const next = Math.max(0, Math.min(cap, w[i] + share));
+        rem -= (next - w[i]);
+        w[i] = next;
+      }
+    }
+  }
+  return w;
 }
 
 function dot(a, b) {
@@ -204,10 +232,21 @@ function matVec(M, v) {
   return M.map(row => dot(row, v));
 }
 
-function cleanWeights(w) {
-  const c = w.map(x => (x < 1e-4 ? 0 : x));
-  const s = c.reduce((a, b) => a + b, 0) || 1;
-  return c.map(x => x / s);
+function cleanWeights(w, cap = MAX_WEIGHT) {
+  const pruned = w.map(x => (x < 1e-4 ? 0 : x));
+  const activeIdx = [];
+  for (let i = 0; i < pruned.length; i++) {
+    if (pruned[i] > 0) activeIdx.push(i);
+  }
+  if (activeIdx.length === 0 || activeIdx.length * cap < 1 - 1e-9) {
+    return projectCappedSimplex(w, cap);
+  }
+  const activeProj = projectCappedSimplex(activeIdx.map(i => pruned[i]), cap);
+  const out = Array(w.length).fill(0);
+  activeIdx.forEach((origIdx, k) => {
+    out[origIdx] = activeProj[k];
+  });
+  return out;
 }
 
 /** Symmetrize and project covariance matrix onto PSD cone via Jacobi eigenvalues */
@@ -312,7 +351,7 @@ export function optimizePortfoliosJS(mu, Sigma, rf = RISK_FREE_RATE, cap = MAX_W
         bestW = w;
       }
     }
-    return cleanWeights(bestW);
+    return cleanWeights(bestW, cap);
   }
 
   const buildCapSeed = (ordered) => {

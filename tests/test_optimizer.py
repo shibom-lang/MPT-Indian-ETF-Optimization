@@ -20,7 +20,7 @@ from src.mpt_core import (
     port_return, port_vol, port_sharpe, port_sortino,
     port_calmar, max_drawdown, cvar_95,
     compute_returns, compute_hybrid_returns, portfolio_daily_series,
-    optimize_portfolios, run_monte_carlo,
+    _clean_w, optimize_portfolios, run_monte_carlo,
     RISK_FREE_RATE, MAX_WEIGHT, TRADING_DAYS, HYBRID_ALPHA,
 )
 
@@ -188,6 +188,19 @@ def test_weights_respect_max_cap():
             f"{name} violates the {MAX_WEIGHT:.0%} weight cap"
 
 
+def test_cleanup_preserves_cap_after_pruning():
+    for cap in (0.35, 0.45):
+        w = np.array([cap, cap, 1.0 - 2 * cap - 0.000005, 0.000005])
+        clean = _clean_w(w, cap)
+        np.testing.assert_allclose(clean, [cap, cap, 1.0 - 2 * cap, 0.0], atol=1e-13, rtol=0)
+        assert clean.max() <= cap
+        assert abs(clean.sum() - 1) < 1e-13
+
+    # The small position is essential when the other two hit their custom cap.
+    w = np.array([0.499999, 0.499999, 0.000002])
+    np.testing.assert_allclose(_clean_w(w, 0.499999), w, atol=1e-13, rtol=0)
+
+
 def test_max_sharpe_beats_equal_weight():
     """Max Sharpe portfolio should have a higher Sharpe than equal weight."""
     result = optimize_portfolios(MU_TEST, SIGMA_TEST, N, verbose=False)
@@ -329,6 +342,7 @@ if __name__ == '__main__':
         test_weights_sum_to_one,
         test_weights_non_negative,
         test_weights_respect_max_cap,
+        test_cleanup_preserves_cap_after_pruning,
         test_max_sharpe_beats_equal_weight,
         test_min_vol_lower_than_equal_weight,
         test_monte_carlo_weight_sums,

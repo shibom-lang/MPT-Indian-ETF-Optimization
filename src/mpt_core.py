@@ -17,7 +17,7 @@ import datetime
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from scipy.optimize import minimize
+from scipy.optimize import brentq, minimize
 from scipy.stats import skew, kurtosis
 
 # ── Suppress only known, benign yfinance / pandas FutureWarnings ──────────────
@@ -496,11 +496,27 @@ def cvar_95(daily_return_series):
 # STEP 4 — PORTFOLIO OPTIMIZATION
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _clean_w(w):
-    """Zero-out numerical noise and re-normalise weights."""
-    w[w < 1e-5] = 0.0
-    w /= w.sum()
-    return w
+def _clean_w(w, max_weight=MAX_WEIGHT):
+    """Remove negligible positions when the remaining ETFs can fund the portfolio."""
+    weights = np.asarray(w, dtype=float)
+    active = weights >= 1e-5
+    if active.sum() * max_weight < 1.0:
+        active = np.ones(weights.shape, dtype=bool)
+    kept = weights[active]
+    if kept.size * max_weight < 1.0 - 1e-12:
+        raise ValueError("Too few ETFs to invest 100% within the weight cap.")
+
+    # Project onto the capped simplex on the retained positions only.
+    out = np.zeros_like(weights)
+    if kept.size * max_weight <= 1.0:
+        out[active] = max_weight
+    else:
+        def residual(shift):
+            return np.clip(kept + shift, 0.0, max_weight).sum() - 1.0
+
+        shift = brentq(residual, -kept.max(), max_weight - kept.min(), xtol=1e-15)
+        out[active] = np.clip(kept + shift, 0.0, max_weight)
+    return out
 
 
 def optimize_portfolios(mu, Sigma, n, rf=RISK_FREE_RATE,
@@ -532,9 +548,9 @@ def optimize_portfolios(mu, Sigma, n, rf=RISK_FREE_RATE,
                       bounds=bounds, constraints=constraints,
                       options={'maxiter': 3000, 'ftol': 1e-12})
 
-    w_sh = _clean_w(res_sh.x if res_sh.success else w0.copy())
-    w_mv = _clean_w(res_mv.x if res_mv.success else w0.copy())
-    w_eq = _clean_w(w0.copy())
+    w_sh = _clean_w(res_sh.x if res_sh.success else w0, max_weight)
+    w_mv = _clean_w(res_mv.x if res_mv.success else w0, max_weight)
+    w_eq = w0.copy()
 
     if verbose:
         sh_status = "✓ Converged" if res_sh.success else "⚠️  Did not converge"

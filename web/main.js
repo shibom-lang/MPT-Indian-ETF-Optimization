@@ -834,7 +834,22 @@ function copyOrderBasket(key) {
 }
 
 // ─── HYBRID ENGINE LIVE SYNC ────────────────────────────
-function syncSiteMetrics() {
+function formatModelBanner(data, fromCache) {
+    if (!data) return 'Built-in model snapshot · T-bill benchmark 6.11% per year · Maximum per ETF 45%';
+
+    const { end, rf, rf_source } = data.meta || {};
+    const cap = data.hybrid_config?.max_weight;
+    const source = fromCache || data.stale_fallback ? 'Saved market data' : 'Market data';
+    const fields = [end ? `${source} through ${end}` : source];
+    if (Number.isFinite(rf)) {
+        const cachedRate = /cached|fallback/i.test(rf_source || '') ? ' (fallback)' : '';
+        fields.push(`91-day T-bill benchmark ${rf.toFixed(2)}% per year${cachedRate}`);
+    }
+    if (Number.isFinite(cap)) fields.push(`Maximum per ETF ${Number((cap * 100).toFixed(4))}%`);
+    return fields.join(' · ');
+}
+
+function syncSiteMetrics(data, fromCache = false) {
     const sh = PORTFOLIOS.maxsharpe;
     const mv = PORTFOLIOS.minvol;
     const eq = PORTFOLIOS.equal;
@@ -844,7 +859,8 @@ function syncSiteMetrics() {
         if (el) el.innerHTML = html;
     };
     const alpha = ((sh.returnRate * 100) - liveRfPct).toFixed(2);
-    setHtml('live-rf-banner', `Markets Data: Live · RBI 91D T-Bill Risk-Free Rate: ${liveRfPct.toFixed(2)}% · Asset Cap: 45.0%`);
+    const banner = document.getElementById('live-rf-banner');
+    if (banner) banner.textContent = formatModelBanner(data, fromCache);
     setHtml('sharpe-rf-note', `${liveRfPct.toFixed(2)}% p.a. RBI 91D T-Bill`);
     setHtml('hero-ret-val', `${(sh.returnRate * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-green);">+${alpha}% α</span>`);
     setHtml('hero-vol-val', `${(sh.vol * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span>`);
@@ -911,7 +927,7 @@ function syncSiteMetrics() {
 
 let liveRfPct = 6.11;
 
-function applyHybridModelPayload(data) {
+function applyHybridModelPayload(data, fromCache = false) {
     if (!data?.portfolios) return;
     if (data.meta && typeof data.meta.rf === 'number') {
         liveRfPct = data.meta.rf;
@@ -945,13 +961,13 @@ function applyHybridModelPayload(data) {
     });
 
     mountedTabs.clear();
-    syncSiteMetrics();
+    syncSiteMetrics(data, fromCache);
     renderCalculator(mountedTabs.size ? Array.from(mountedTabs) : [currentTab]);
 }
 
 async function loadHybridModel() {
     const cached = readCache('etf_optima_hybrid_v2', 30 * 60 * 1000);
-    if (cached) applyHybridModelPayload(cached);
+    if (cached) applyHybridModelPayload(cached, true);
 
     try {
         const resp = await fetch('/api/compare');
