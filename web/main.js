@@ -835,7 +835,7 @@ function copyOrderBasket(key) {
 
 // ─── HYBRID ENGINE LIVE SYNC ────────────────────────────
 function formatModelBanner(data, fromCache) {
-    if (!data) return 'Built-in model snapshot · T-bill benchmark 6.11% per year · Maximum per ETF 45%';
+    if (!data) return 'Built-in model snapshot · T-bill benchmark 6.11% per year · Up to 45% per ETF for Max Sharpe and Minimum Volatility';
 
     const { end, rf, rf_source } = data.meta || {};
     const cap = data.hybrid_config?.max_weight;
@@ -845,7 +845,7 @@ function formatModelBanner(data, fromCache) {
         const cachedRate = /cached|fallback/i.test(rf_source || '') ? ' (fallback)' : '';
         fields.push(`91-day T-bill benchmark ${rf.toFixed(2)}% per year${cachedRate}`);
     }
-    if (Number.isFinite(cap)) fields.push(`Maximum per ETF ${Number((cap * 100).toFixed(4))}%`);
+    if (Number.isFinite(cap)) fields.push(`Up to ${Number((cap * 100).toFixed(4))}% per ETF for Max Sharpe and Minimum Volatility`);
     return fields.join(' · ');
 }
 
