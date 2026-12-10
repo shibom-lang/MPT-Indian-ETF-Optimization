@@ -12,7 +12,9 @@ export default async function handler(req, res) {
   const range = rangeMap[period] || '1mo';
 
   async function fetchRange(symbol) {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=${range}`;
+    // A one-day close-to-close return needs the previous trading close.
+    const queryRange = range === '1d' ? '5d' : range;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=${queryRange}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
       signal: AbortSignal.timeout(5000),
@@ -33,7 +35,11 @@ export default async function handler(req, res) {
         cleanPrices.push(Number(closes[i].toFixed(2)));
       }
     }
-    return { cleanDates, cleanPrices, livePrice: resObj?.meta?.regularMarketPrice };
+    const livePrice = resObj?.meta?.regularMarketPrice;
+    if (range === '1d') {
+      return { cleanDates: cleanDates.slice(-2), cleanPrices: cleanPrices.slice(-2), livePrice };
+    }
+    return { cleanDates, cleanPrices, livePrice };
   }
 
   const result = {};
@@ -41,7 +47,7 @@ export default async function handler(req, res) {
     UNIVERSE.map(async (u) => {
       try {
         let fetched = await fetchRange(u.id);
-        if (u.histProxy && (fetched.cleanPrices.length < 5 || (range !== '1d' && range !== '5d' && range !== '1mo' && fetched.cleanPrices.length < 60))) {
+        if (u.histProxy && (fetched.cleanPrices.length < (range === '1d' ? 2 : 5) || (range !== '1d' && range !== '5d' && range !== '1mo' && fetched.cleanPrices.length < 60))) {
           try {
             const proxyFetched = await fetchRange(u.histProxy);
             if (proxyFetched.cleanPrices.length > fetched.cleanPrices.length) {
@@ -69,7 +75,7 @@ export default async function handler(req, res) {
         const prev = cleanPrices[cleanPrices.length - 2];
         const chg = current - prev;
         const pct_chg = (chg / prev) * 100;
-        const total_ret = ((current / cleanPrices[0]) - 1) * 100;
+        const total_ret = ((cleanPrices[cleanPrices.length - 1] / base) - 1) * 100;
 
         let peak = cleanPrices[0];
         let maxDd = 0;
@@ -116,29 +122,14 @@ export default async function handler(req, res) {
           low_52w: low52w,
         };
       } catch (_) {
-        const now = new Date().toISOString().split('T')[0];
-        const chg = u.fbPrice - u.fbPrev;
-        const pct = (chg / u.fbPrev) * 100;
-        result[u.id] = {
-          name: u.name,
-          color: u.color,
-          ticker_short: u.ticker,
-          dates: [now, now],
-          prices: [u.fbPrev, u.fbPrice],
-          normalised: [100.0, Number(((u.fbPrice / u.fbPrev) * 100).toFixed(4))],
-          daily_returns: [Number(pct.toFixed(4))],
-          current: u.fbPrice,
-          change: Number(chg.toFixed(2)),
-          pct_change: Number(pct.toFixed(2)),
-          period_return: Number(pct.toFixed(2)),
-          ann_vol: u.ticker === 'LIQUIDBEES' ? 0.50 : 15.00,
-          max_dd: 0.0,
-          high_52w: u.fbPrice,
-          low_52w: u.fbPrev,
-        };
+        // Omit missing history so a fallback quote cannot become a period return.
       }
     })
   );
 
+  if (!Object.keys(result).length) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).json({ error: 'Market history unavailable for this period.' });
+  }
   return res.status(200).json(result);
 }

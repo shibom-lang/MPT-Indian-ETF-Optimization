@@ -158,6 +158,12 @@
             color: var(--ft-navy); margin-bottom: 0.85rem;
             display: flex; align-items: center;
         }
+        .chart-caption { color: var(--ft-text-muted); font-size: 0.8rem; margin: 0 0 0.65rem; }
+        .market-events { margin-bottom: 1.5rem; }
+        .market-events ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.85rem; }
+        .market-events li + li { border-top: 1px solid var(--ft-border-subtle); padding-top: 0.85rem; }
+        .market-events time { display: block; color: var(--ft-text-muted); font-size: 0.78rem; }
+        .market-events p { margin: 0.15rem 0 0; }
 
         /* ── Live KPI Card ── */
         .kpi-card { position: relative; overflow: hidden; background: var(--ft-paper-elevated); }
@@ -437,7 +443,7 @@
 
     <!-- Period Selector for Charts (Preserving 1D, 5D, 1M, 3M, 6M, 1Y, 2Y, 5Y) -->
     <div class="period-btns">
-        <span style="font-size:0.82rem; color:var(--ft-navy); font-weight:700; text-transform:uppercase; margin-right:0.5rem; letter-spacing:0.04em;">Time Horizon:</span>
+        <span style="font-size:0.82rem; color:var(--ft-navy); font-weight:700; text-transform:uppercase; margin-right:0.5rem; letter-spacing:0.04em;">Chart period</span>
         <button class="p-btn" onclick="setPeriod('1d')">1D</button>
         <button class="p-btn" onclick="setPeriod('5d')">5D</button>
         <button class="p-btn active" onclick="setPeriod('1mo')">1M</button>
@@ -460,6 +466,7 @@
     <div class="dash-grid-mid">
         <div class="widget">
             <div class="widget-title">Cumulative Price Performance (Base = 100)</div>
+            <div class="chart-caption" id="chart-period-range" role="status"></div>
             <div class="chart-legend" id="main-legend"></div>
             <div class="chart-wrap tall">
                 <canvas id="mainChart"></canvas>
@@ -467,6 +474,7 @@
         </div>
         <div class="widget">
             <div class="widget-title">Optimal Portfolio Allocations</div>
+            <p class="chart-caption">Allocations use the model’s full available history, with extra weight on recent observations.</p>
             <div class="port-tab-btns">
                 <button class="port-tab active" onclick="showPortTab('maxsharpe')">Max Sharpe</button>
                 <button class="port-tab" onclick="showPortTab('minvol')">Min Vol</button>
@@ -488,7 +496,7 @@
     <!-- Bottom: Returns Bar Chart + Market Breadth -->
     <div class="dash-grid-bot" style="margin-bottom:1.5rem;">
         <div class="widget">
-            <div class="widget-title">Period Returns Comparison (%)</div>
+            <div class="widget-title" id="return-period-title">Period Returns Comparison (%)</div>
             <div class="chart-wrap short">
                 <canvas id="returnsChart"></canvas>
             </div>
@@ -502,6 +510,27 @@
             </div>
         </div>
     </div>
+
+    <section class="widget market-events" aria-labelledby="market-events-title">
+        <h2 class="widget-title" id="market-events-title">Historical Market Events</h2>
+        <ul>
+            <li>
+                <time datetime="2024-07-23">23 July 2024</time>
+                <strong>India cuts duties on gold and silver</strong>
+                <p>The Union Budget lowered customs duties on both metals to 6%, reducing the cost of importing bullion into India. <a href="https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=2035618&amp;lang=2&amp;reg=48">Union Budget announcement</a></p>
+            </li>
+            <li>
+                <time datetime="2022-05-04">4 May 2022</time>
+                <strong>RBI raises rates as inflation rises</strong>
+                <p>The RBI raised its policy rate from 4% to 4.40%. Higher yields can lower the value of existing fixed-rate bonds held by debt ETFs. <a href="https://www.rbi.org.in/commonperson/English/scripts/PressReleases.aspx?Id=3356">RBI policy decision</a></p>
+            </li>
+            <li>
+                <time datetime="2020-03-27">27 March 2020</time>
+                <strong>RBI responds to the COVID-19 shock</strong>
+                <p>As the pandemic disrupted business and strained financial markets, the RBI cut its policy rate from 5.15% to 4.40% and took steps to ease banks’ access to cash. <a href="https://www.rbi.org.in/scripts/PublicationsView.aspx?Id=19433">RBI Governor’s statement</a></p>
+            </li>
+        </ul>
+    </section>
 
     <!-- Full Stats Table -->
     <div class="widget" style="margin-bottom:1.5rem;">
@@ -601,6 +630,7 @@ async function syncHybridPortfolios() {
 }
 
 let currentPeriod = '1mo';
+let latestHistoryRequest = 0;
 let currentPortTab = 'maxsharpe';
 let historyData = null;
 let mainChart = null;
@@ -721,15 +751,21 @@ function renderMainChart(data) {
     const items = Object.entries(data);
     if (!items.length) return;
 
-    const longest = items.reduce((best, cur) =>
-        ((cur[1].dates?.length || 0) > (best[1].dates?.length || 0) ? cur : best), items[0]);
-    const labels = longest[1].dates || [];
+    const dates = [...new Set(items.flatMap(([, d]) => d.dates || []))].sort();
+    if (!dates.length) return;
+    const firstDate = dates[0];
+    const lastDate = dates[dates.length - 1];
+    const rangeEl = document.getElementById('chart-period-range');
+    rangeEl.textContent = firstDate === lastDate ? firstDate : `${firstDate} – ${lastDate}`;
+    // Long histories are sampled at different intervals. Space them by elapsed time.
+    const useElapsedTime = dates.length > 1 && ['2y', '5y'].includes(currentPeriod);
+    const labels = useElapsedTime ? dates.map(date => Date.parse(date)) : dates;
 
     const datasets = items.map(([t, d]) => {
         const byDate = new Map((d.dates || []).map((dt, idx) => [dt, d.normalised?.[idx] ?? null]));
         return {
             label: d.name,
-            data: labels.map(dt => byDate.get(dt) ?? null),
+            data: dates.map(dt => byDate.get(dt) ?? null),
             borderColor: d.color,
             backgroundColor: 'transparent',
             borderWidth: 2,
@@ -749,7 +785,9 @@ function renderMainChart(data) {
         `).join('');
     }
 
-    const ctx = document.getElementById('mainChart').getContext('2d');
+    const canvas = document.getElementById('mainChart');
+    canvas.parentElement.hidden = false;
+    const ctx = canvas.getContext('2d');
     if (mainChart) mainChart.destroy();
     mainChart = new Chart(ctx, {
         type: 'line',
@@ -766,13 +804,18 @@ function renderMainChart(data) {
                     titleColor: '#FFF1E5',
                     bodyColor: '#FFFFFF',
                     callbacks: {
+                        title: items => dates[items[0]?.dataIndex] || '',
                         label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}`,
                     }
                 }
             },
             scales: {
                 x: {
-                    ticks: { color: '#5A5047', maxTicksLimit: 8, font: { size: 10, family: 'JetBrains Mono' } },
+                    ...(useElapsedTime && { type: 'linear', min: labels[0], max: labels[labels.length - 1] }),
+                    ticks: {
+                        color: '#5A5047', maxTicksLimit: 8, font: { size: 10, family: 'JetBrains Mono' },
+                        ...(useElapsedTime && { count: 6, callback: value => new Date(value).toISOString().slice(0, 10) }),
+                    },
                     grid: { color: '#E9D5C3' },
                 },
                 y: {
@@ -796,11 +839,18 @@ function renderReturnsChart(data) {
     const categoryAxis = horizontal ? 'y' : 'x';
     const valueAxis = horizontal ? 'x' : 'y';
     const items = Object.entries(data);
-    const labels = items.map(([, d]) => d.name.replace(' BeES', ''));
+    const earliestDate = items.map(([, d]) => d.dates[0]).sort()[0];
+    const labels = items.map(([, d]) => {
+        const name = d.name.replace(' BeES', '');
+        return d.dates[0] > earliestDate ? `${name} (from ${d.dates[0]})` : name;
+    });
     const returns = items.map(([, d]) => d.period_return);
     const colors = items.map(([, d]) => d.period_return >= 0 ? '#00665E' : '#990F3D');
 
-    const ctx = document.getElementById('returnsChart').getContext('2d');
+    const canvas = document.getElementById('returnsChart');
+    canvas.parentElement.hidden = false;
+    document.getElementById('return-period-title').textContent = `${currentPeriod.toUpperCase()} Period Returns Comparison (%)`;
+    const ctx = canvas.getContext('2d');
     if (returnsChart) returnsChart.destroy();
     returnsChart = new Chart(ctx, {
         type: 'bar',
@@ -959,6 +1009,14 @@ window.toggleDataset = function(chartId, label) {
 
 // ─── Period Switching ─────────────────────────────────────────────
 window.setPeriod = function(period) {
+    if (currentPeriod !== period) {
+        historyData = null;
+        document.getElementById('mainChart').parentElement.hidden = true;
+        document.getElementById('returnsChart').parentElement.hidden = true;
+        document.getElementById('main-legend').replaceChildren();
+        document.getElementById('return-period-title').textContent = `${period.toUpperCase()} Period Returns Comparison (%)`;
+        document.getElementById('chart-period-range').textContent = `Loading ${period.toUpperCase()} history…`;
+    }
     currentPeriod = period;
     document.querySelectorAll('.p-btn').forEach(b => b.classList.remove('active'));
     const activeBtn = document.querySelector(`.p-btn[onclick*="'${period}'"]`);
@@ -991,22 +1049,28 @@ function renderDashboardData(data, label) {
 }
 
 async function fetchHistory() {
-    const cacheKey = `etf_optima_hist_${currentPeriod}_v2`;
+    const requestId = ++latestHistoryRequest;
+    const period = currentPeriod;
+    const cacheKey = `etf_optima_hist_${period}_v3`;
     const cached = readCache(cacheKey, 3 * 60 * 1000);
     if (cached) {
         renderDashboardData(cached, 'Cached · Syncing…');
     }
     try {
-        const res = await fetch(`/api/history?period=${currentPeriod}`);
+        const res = await fetch(`/api/history?period=${period}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (requestId !== latestHistoryRequest) return;
         writeCache(cacheKey, data);
         renderDashboardData(
             data,
             'Updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
         );
     } catch (err) {
-        if (cached) return;
+        if (requestId !== latestHistoryRequest || cached) return;
+        if (document.getElementById('mainChart').parentElement.hidden || !mainChart) {
+            document.getElementById('chart-period-range').textContent = `Could not load ${period.toUpperCase()} history.`;
+        }
         console.error('History fetch failed:', err);
         const kpiGrid = document.getElementById('kpi-grid');
         if (kpiGrid) {
