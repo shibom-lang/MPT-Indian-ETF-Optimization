@@ -103,11 +103,17 @@ async function fetchYahooSeries(symbol, rangeOrStart = 'max') {
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const data = await resp.json();
-  const resObj = data.chart?.result?.[0];
+  return parseYahooChartResult(data.chart?.result?.[0]);
+}
+
+export function parseYahooChartResult(resObj) {
   const timestamps = resObj?.timestamp || [];
   const rawCloses = resObj?.indicators?.quote?.[0]?.close || [];
-  const adjCloses = resObj?.indicators?.adjclose?.[0]?.adjclose || rawCloses;
-  const closes = adjCloses.length === timestamps.length ? adjCloses : rawCloses;
+  const adjCloses = resObj?.indicators?.adjclose?.[0]?.adjclose;
+  const hasAdj = Array.isArray(adjCloses) && adjCloses.length === timestamps.length;
+  const closes = hasAdj
+    ? adjCloses.map((c, i) => (c != null && Number.isFinite(c) && c > 0 ? c : rawCloses[i]))
+    : rawCloses;
   const metaPrice = resObj?.meta?.regularMarketPrice;
 
   const points = [];
@@ -129,40 +135,6 @@ async function fetchYahooSeries(symbol, rangeOrStart = 'max') {
     points: dedup,
     livePrice: metaPrice && metaPrice > 0 ? metaPrice : (dedup.length ? dedup[dedup.length - 1].close : null),
   };
-}
-
-/** Clean corporate-action / split discontinuities (|daily ret| > 15%) per ticker series */
-function cleanSplitArtifacts(points, threshold = 0.15) {
-  if (points.length < 3) return points;
-  const arr = points.map(p => ({ ...p }));
-  const badIndices = new Set();
-  for (let i = 1; i < arr.length; i++) {
-    const ret = Math.abs((arr[i].close - arr[i - 1].close) / arr[i - 1].close);
-    if (ret > threshold) {
-      badIndices.add(i - 1);
-      badIndices.add(i);
-    }
-  }
-  if (badIndices.size === 0) return arr;
-
-  // Linearly interpolate over flagged jump pairs
-  for (const idx of badIndices) arr[idx].close = null;
-  for (let i = 0; i < arr.length; i++) {
-    if (arr[i].close != null) continue;
-    let prev = i - 1;
-    while (prev >= 0 && arr[prev].close == null) prev--;
-    let next = i + 1;
-    while (next < arr.length && arr[next].close == null) next++;
-    if (prev >= 0 && next < arr.length) {
-      const frac = (i - prev) / (next - prev);
-      arr[i].close = arr[prev].close + frac * (arr[next].close - arr[prev].close);
-    } else if (prev >= 0) {
-      arr[i].close = arr[prev].close;
-    } else if (next < arr.length) {
-      arr[i].close = arr[next].close;
-    }
-  }
-  return arr.filter(p => p.close != null && p.close > 0);
 }
 
 function seriesToDailyMap(points) {
@@ -405,6 +377,17 @@ function mulberry32(a) {
   };
 }
 
+export function evaluateAssetEligibility(meta, histPoints, livePrice) {
+  if (!Array.isArray(histPoints) || histPoints.length < MIN_HISTORY_OBS + 1) {
+    return { meta, excluded: true, obsCount: histPoints?.length || 0 };
+  }
+  const dailyMap = seriesToDailyMap(histPoints);
+  if (dailyMap.size < MIN_HISTORY_OBS) {
+    return { meta, excluded: true, obsCount: dailyMap.size };
+  }
+  return { meta, points: histPoints, dailyMap, livePrice, excluded: false };
+}
+
 /**
  * Compute full live Hybrid MPT Model across all 11 NSE ETFs.
  */
@@ -428,21 +411,17 @@ export async function computeLiveHybridModel() {
       } catch (_) {}
     }
 
-    if (histPoints.length < 2) {
-      return { meta: u, excluded: true, obsCount: histPoints.length };
-    }
-
-    const cleaned = cleanSplitArtifacts(histPoints);
-    if (cleaned.length < MIN_HISTORY_OBS + 1) {
-      return { meta: u, excluded: true, obsCount: cleaned.length };
-    }
-    return { meta: u, points: cleaned, livePrice, excluded: false };
+    return evaluateAssetEligibility(u, histPoints, livePrice);
   });
 
   const [rfInfo, rawResolved] = await Promise.all([
     fetchLiveRbiTbillRate(),
     Promise.all(fetchJobs),
   ]);
+  return computeHybridModel(rawResolved, rfInfo);
+}
+
+export function computeHybridModel(rawResolved, rfInfo) {
   const excludedAssets = rawResolved.filter(r => r.excluded).map(r => ({
     id: r.meta.id,
     short: r.meta.short,
@@ -464,7 +443,7 @@ export async function computeLiveHybridModel() {
   });
 
   // Daily return maps per asset
-  const dailyMaps = resolved.map(r => seriesToDailyMap(r.points));
+  const dailyMaps = resolved.map(r => r.dailyMap || seriesToDailyMap(r.points));
   const dateSet = new Set();
   dailyMaps.forEach(m => { for (const d of m.keys()) dateSet.add(d); });
   const allDates = Array.from(dateSet).sort();
@@ -508,7 +487,7 @@ export async function computeLiveHybridModel() {
           xj.push(vj);
         }
       }
-      if (xi.length < 30) {
+      if (xi.length < MIN_HISTORY_OBS) {
         covLT[i][j] = covLT[j][i] = 0;
         covEW[i][j] = covEW[j][i] = 0;
         corrMatrix[i][j] = corrMatrix[j][i] = i === j ? 1 : 0;
@@ -651,13 +630,7 @@ export async function computeLiveHybridModel() {
     // Exponential variates -> Dirichlet(1)
     const raw = Array.from({ length: n }, () => -Math.log(Math.max(1e-12, rng())));
     const sum = raw.reduce((a, b) => a + b, 0);
-    let w = raw.map(x => x / sum);
-    for (let it = 0; it < 10; it++) {
-      w = w.map(x => Math.min(MAX_WEIGHT, Math.max(0, x)));
-      const s = w.reduce((a, b) => a + b, 0) || 1;
-      w = w.map(x => x / s);
-      if (Math.max(...w) <= MAX_WEIGHT + 1e-6) break;
-    }
+    const w = projectCappedSimplex(raw.map(x => x / sum), MAX_WEIGHT);
     const r = dot(w, muHybrid);
     const v = Math.sqrt(Math.max(1e-12, dot(w, matVec(Sigma, w))));
     const sr = (r - liveRf) / v;
