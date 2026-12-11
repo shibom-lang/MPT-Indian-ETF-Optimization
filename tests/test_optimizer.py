@@ -382,3 +382,13 @@ def test_split_repair_keeps_legitimate_market_moves():
     repaired, changed = _repair_split_prices(prices, splits, 0.15)
     np.testing.assert_allclose(repaired, [33.596, 33.55, 33.65, 33.65, 25])
     assert changed == ['2019-12-19', '2019-12-20']
+
+
+def test_hybrid_covariance_does_not_depend_on_unrelated_new_listing():
+    rng = np.random.default_rng(902)
+    prices = pd.DataFrame(100 * np.cumprod(1 + rng.normal(0.0003, 0.01, (180, 3)), axis=0))
+    full = compute_returns(prices)[2]
+    prices.iloc[:110, 2] = np.nan
+    shortened = compute_returns(prices)[2]
+    # A newly listed third asset must not shorten the first asset's EWMA history.
+    assert np.isclose(full[0, 0], shortened[0, 0], rtol=1e-8)

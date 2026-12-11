@@ -529,14 +529,21 @@ export function computeHybridModel(rawResolved, rfInfo) {
       corrMatrix[i][j] = corrMatrix[j][i] = Number(corrVal.toFixed(2));
       covLT[i][j] = covLT[j][i] = cLT;
 
-      // EWMA pairwise covariance with zero-centered recent anchor
-      let ewMeanI = xi[0], ewMeanJ = xj[0], ewCov = 0;
-      for (let k = 1; k < xi.length; k++) {
-        ewMeanI = alphaCov * xi[k] + (1 - alphaCov) * ewMeanI;
-        ewMeanJ = alphaCov * xj[k] + (1 - alphaCov) * ewMeanJ;
-        ewCov = alphaCov * ((xi[k] - ewMeanI) * (xj[k] - ewMeanJ)) + (1 - alphaCov) * ewCov;
-      }
-      covEW[i][j] = covEW[j][i] = ewCov * TRADING_DAYS;
+      // Normalized exponential weights with unbiased weighted covariance.
+      // Use observed pairs only, matching the shared Python implementation.
+      const weights = xi.map((_, k) => Math.pow(1 - alphaCov, xi.length - 1 - k));
+      const total = weights.reduce((a, b) => a + b, 0);
+      let meanI = 0, meanJ = 0, sumSquared = 0;
+      weights.forEach((value, k) => {
+        weights[k] = value / total;
+        meanI += weights[k] * xi[k];
+        meanJ += weights[k] * xj[k];
+        sumSquared += weights[k] ** 2;
+      });
+      const covariance = weights.reduce((sum, w, k) =>
+        sum + w * (xi[k] - meanI) * (xj[k] - meanJ), 0);
+      covEW[i][j] = covEW[j][i] = covariance * TRADING_DAYS / (1 - sumSquared);
+
     }
   }
 

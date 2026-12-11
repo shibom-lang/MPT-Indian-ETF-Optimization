@@ -322,7 +322,7 @@ def compute_returns(prices, method='hybrid', hybrid_alpha=HYBRID_ALPHA,
     corr = daily.corr(min_periods=min(60, max(2, len(daily))))
 
     mu_lt = daily.mean(skipna=True) * TRADING_DAYS
-    cov_lt = daily.cov(min_periods=min(60, max(2, len(daily)))) * TRADING_DAYS
+    cov_lt = daily.cov(min_periods=30) * TRADING_DAYS
     cov_lt = cov_lt.fillna(0.0)
 
     if method == 'static' or len(daily) < 5:
@@ -346,14 +346,22 @@ def compute_returns(prices, method='hybrid', hybrid_alpha=HYBRID_ALPHA,
     )
     cov_lt_shrunk = (1.0 - shrink_delta) * cov_lt + shrink_delta * diag_lt
 
-    # Recent quarterly EWMA covariance (computed on each column/pair's recent valid window)
-    ewm_tail = daily.ffill().dropna()
-    if len(ewm_tail) >= 20:
-        ewm_cov_df = ewm_tail.ewm(halflife=hl_cov, min_periods=min(20, len(ewm_tail))).cov()
-        cov_ewma = ewm_cov_df.loc[ewm_tail.index[-1]].reindex(index=cov_lt.index, columns=cov_lt.columns) * TRADING_DAYS
-        cov_ewma = cov_ewma.fillna(cov_lt_shrunk)
-    else:
-        cov_ewma = cov_lt_shrunk
+    # Pairwise observed returns only; never forward-fill returns or truncate
+    # every asset to the newest listing. Matches the JavaScript engine.
+    cov_ewma = cov_lt_shrunk.copy()
+    for i, left in enumerate(daily.columns):
+        for j in range(i, len(daily.columns)):
+            right = daily.columns[j]
+            pair = daily.iloc[:, [i, j]].dropna()
+            if len(pair) < 30:
+                cov_ewma.iloc[i, j] = cov_ewma.iloc[j, i] = 0.0
+                continue
+            weights = 0.5 ** (np.arange(len(pair) - 1, -1, -1) / hl_cov)
+            weights /= weights.sum()
+            x, y = pair.iloc[:, 0].values, pair.iloc[:, 1].values
+            value = np.sum(weights * (x - weights @ x) * (y - weights @ y))
+            value *= TRADING_DAYS / (1.0 - weights @ weights)
+            cov_ewma.iloc[i, j] = cov_ewma.iloc[j, i] = value
 
     cov_s = (1.0 - hybrid_alpha) * cov_lt_shrunk + hybrid_alpha * cov_ewma
     # Symmetrize & project onto PSD cone so SLSQP never sees numerical negative variance
