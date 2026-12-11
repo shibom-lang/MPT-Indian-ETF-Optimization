@@ -245,7 +245,7 @@ function renderKpiCards(key) {
             <div class="kpi-card">
                 <div class="kpi-label">Expected Return</div>
                 <div class="kpi-val text-green">${(p.returnRate * 100).toFixed(2)}%</div>
-                <div class="kpi-sub">Hybrid CAGR (65% LT + 35% EWMA)</div>
+                <div class="kpi-sub">Annual estimate · 65% long-term, 35% recent-weighted</div>
             </div>
             <div class="kpi-card">
                 <div class="kpi-label">Annual Volatility</div>
@@ -651,24 +651,29 @@ function patchProjections(key, amount, execSummary) {
     const totalInvested = execSummary ? execSummary.totalInvested : amount;
     const cashRemainder = execSummary ? execSummary.cashRemainder : 0;
 
+    const holdings = Object.entries(execSummary?.executedByShort || {}).filter(([, value]) => value > 0);
+    const hasHoldingRates = holdings.length > 0 && holdings.every(([asset]) => Number.isFinite(annualReturnsByAsset[asset]));
+    const annualRate = hasHoldingRates
+        ? holdings.reduce((sum, [asset, value]) => sum + value * annualReturnsByAsset[asset], 0) / totalInvested
+        : p.returnRate;
     const noteEl = document.getElementById(`proj-note-${key}`);
     if (noteEl) {
         if (totalInvested === 0) {
             noteEl.textContent = `₹0.00 executed in ETFs + ${fmtCurrencyExact(cashRemainder)} uninvested cash earns 0% return.`;
         } else {
-            noteEl.textContent = `Compounding ${fmtCurrencyExact(totalInvested)} executed Demat capital @ ${(p.returnRate * 100).toFixed(2)}% hybrid CAGR + ${fmtCurrencyExact(cashRemainder)} idle cash.`;
+            noteEl.textContent = `Scenario assumes a constant ${(annualRate * 100).toFixed(2)}% annual ${hasHoldingRates ? 'executed-basket' : 'model'} return on ${fmtCurrencyExact(totalInvested)} invested, with ${fmtCurrencyExact(cashRemainder)} held as cash.`;
         }
     }
 
     [1, 3, 5, 10, 15].forEach(yr => {
-        const projected = compoundGrow(totalInvested, p.returnRate, yr) + cashRemainder;
+        const projected = compoundGrow(totalInvested, annualRate, yr) + cashRemainder;
         const gain = projected - amount;
         const gainPct = amount > 0 ? ((projected / amount - 1) * 100).toFixed(0) : '0';
         const valEl = container.querySelector(`[data-proj-val="${key}-${yr}"]`);
         const gainEl = container.querySelector(`[data-proj-gain="${key}-${yr}"]`);
         if (valEl) valEl.textContent = fmtINR(projected);
         if (gainEl) {
-            gainEl.textContent = gain > 0.5 ? `+${fmtINR(gain)} (+${gainPct}%)` : `₹0 (0%)`;
+            gainEl.textContent = Math.abs(gain) > 0.5 ? `${gain > 0 ? '+' : '−'}${fmtINR(Math.abs(gain))} (${gain > 0 ? '+' : ''}${gainPct}%)` : '₹0 (0%)';
         }
     });
 }
@@ -909,19 +914,23 @@ function syncSiteMetrics(data, fromCache = false) {
                 </div>`;
         };
         cardsWrap.innerHTML =
-            renderCard(sh, 'Recommended for Growth', 'badge-gold', true) +
+            renderCard(sh, 'Highest modeled Sharpe', 'badge-gold', true) +
             renderCard(mv, 'Capital Defense', 'badge-blue', false) +
             renderCard(eq, 'Naive 1/N Benchmark', 'badge-grey', false);
     }
 }
 
 let liveRfPct = 6.11;
+let annualReturnsByAsset = {};
 
 function applyHybridModelPayload(data, fromCache = false) {
     if (!data?.portfolios) return;
     if (data.meta && typeof data.meta.rf === 'number') {
         liveRfPct = data.meta.rf;
     }
+    annualReturnsByAsset = Object.fromEntries((data.asset_stats || [])
+        .filter(asset => Number.isFinite(asset.ann_return))
+        .map(asset => [asset.short, asset.ann_return / 100]));
     if (data.livePrices) {
         Object.entries(data.livePrices).forEach(([k, v]) => {
             if (v > 0) ETF_PRICES[k] = Number(v);
@@ -956,15 +965,15 @@ function applyHybridModelPayload(data, fromCache = false) {
 }
 
 async function loadHybridModel() {
-    const cached = readCache('etf_optima_hybrid_v2', 30 * 60 * 1000);
+    const cached = readCache('etf_optima_hybrid_v3', 30 * 60 * 1000);
     if (cached) applyHybridModelPayload(cached, true);
 
     try {
-        const resp = await fetch('/api/compare');
+        const resp = await fetch('/api/compare?model=3');
         if (!resp.ok) return;
         const data = await resp.json();
         if (!data?.portfolios) return;
-        writeCache('etf_optima_hybrid_v2', data);
+        writeCache('etf_optima_hybrid_v3', data);
         applyHybridModelPayload(data);
     } catch (_) {}
 }

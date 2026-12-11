@@ -392,6 +392,7 @@
         <!-- ── Growth Chart ── -->
         <div class="section-head">
             <h2>Cumulative Growth (₹100 Invested)</h2>
+            <p class="chart-note">Historical simulation using today’s portfolio weights, rebalanced daily across funds with available returns.</p>
             <div class="view-tabs">
                 <button class="view-tab active" onclick="setGrowthView('portfolios')">Portfolios</button>
                 <button class="view-tab" onclick="setGrowthView('etfs')">Individual ETFs</button>
@@ -651,6 +652,7 @@ function buildGrowthDatasets(data) {
     }
     if (growthView === 'etfs' || growthView === 'all') {
         etfKeys.forEach((t, i) => {
+            if (!Array.isArray(data.growth[t])) return;
             all.push({
                 label: t, data: data.growth[t],
                 borderColor: data.colors[i], backgroundColor: 'transparent',
@@ -939,11 +941,15 @@ function renderETFStats(data) {
             <div class="etf-stat-name" style="color:var(--ft-navy);">${s.name}</div>
             <div class="etf-stat-rows">
                 ${[
-                    ['Ann. Return',  `${s.ann_return}%`,  s.ann_return > 0 ? 'var(--ft-green)' : 'var(--ft-claret)'],
+                    ...(Number.isFinite(s.lt_return) && Number.isFinite(s.ewma_return) ? [
+                        ['Long-term annual estimate (65%)', `${s.lt_return}%`, 'var(--ft-navy)'],
+                        ['Recent-weighted annual estimate (35%)', `${s.ewma_return}%`, 'var(--ft-navy)'],
+                    ] : []),
+                    ['Blended annual estimate',  `${s.ann_return}%`,  s.ann_return > 0 ? 'var(--ft-green)' : 'var(--ft-claret)'],
                     ['Ann. Volatility', `${s.ann_vol}%`,    'var(--ft-navy)'],
                     ['Sharpe Ratio',    `${s.sharpe}`,      'var(--ft-navy)'],
                     ['Max Drawdown',    `${s.max_dd}%`,     'var(--ft-claret)'],
-                    ['Total 7Y Return', `${s.total_return}%`, s.total_return > 0 ? 'var(--ft-green)' : 'var(--ft-claret)'],
+                    ['Available-history return', `${s.total_return}%`, s.total_return > 0 ? 'var(--ft-green)' : 'var(--ft-claret)'],
                     ['Best Day',        `+${s.best_day}%`,  'var(--ft-green)'],
                     ['Worst Day',       `${s.worst_day}%`,  'var(--ft-claret)'],
                 ].map(([lbl, val, col]) => `
@@ -997,18 +1003,7 @@ function normalizeComparePayload(raw) {
     });
 
     const dates = raw.dates || (raw.series && raw.series.dates) || [];
-    const growth = { ...((raw.series && raw.series.growth) || raw.growth || {}) };
-    tickers.forEach((t, ti) => {
-        if (!Array.isArray(growth[t])) {
-            const ann = (raw.asset_stats && raw.asset_stats[ti] && raw.asset_stats[ti].ann_return) || 14;
-            let val = 100;
-            growth[t] = dates.map((_, di) => {
-                if (di === 0) return 100;
-                val *= 1 + ann / 100 / 120;
-                return Number(val.toFixed(2));
-            });
-        }
-    });
+    const growth = { ...raw.growth, ...raw.series?.growth };
     const drawdown = (raw.series && raw.series.drawdown) || raw.drawdown || { maxsharpe: [], minvol: [], equal: [] };
 
     let mc = raw.monte_carlo;
@@ -1074,7 +1069,7 @@ async function loadCompareData(force = false) {
     let cachedRaw = null;
     if (!force) {
         try {
-            const c = localStorage.getItem('etf_optima_hybrid_v2');
+            const c = localStorage.getItem('etf_optima_hybrid_v3');
             if (c) {
                 const parsed = JSON.parse(c);
                 if (Date.now() - parsed.ts <= 30 * 60 * 1000 && parsed.data?.portfolios) {
@@ -1091,7 +1086,7 @@ async function loadCompareData(force = false) {
         if (status) status.textContent = 'Loading live data…';
     }
 
-    const url = force ? '/api/compare?refresh=1' : '/api/compare';
+    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=3';
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1099,7 +1094,7 @@ async function loadCompareData(force = false) {
         if (raw.error) throw new Error(raw.error);
 
         try {
-            localStorage.setItem('etf_optima_hybrid_v2', JSON.stringify({ ts: Date.now(), data: raw }));
+            localStorage.setItem('etf_optima_hybrid_v3', JSON.stringify({ ts: Date.now(), data: raw }));
         } catch (_) {}
         applyCompareRender(raw);
 

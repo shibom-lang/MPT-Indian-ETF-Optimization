@@ -93,9 +93,9 @@ async function fetchYahooSeries(symbol, rangeOrStart = 'max') {
   if (rangeOrStart === '2019') {
     const period1 = 1546300800; // 2019-01-01 UTC
     const period2 = Math.floor(Date.now() / 1000) + 86400;
-    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&period1=${period1}&period2=${period2}`;
+    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&events=splits&period1=${period1}&period2=${period2}`;
   } else {
-    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=${rangeOrStart}`;
+    url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&events=splits&range=${rangeOrStart}`;
   }
   const resp = await fetch(url, {
     headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
@@ -130,6 +130,25 @@ export function parseYahooChartResult(resObj) {
   const dedup = Array.from(byDate.entries())
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, close]) => ({ date, close }));
+
+  // Some Yahoo histories double-adjust a short block starting on the ex-date.
+  // Require the recorded ratio and its reversal before changing any observations.
+  for (const event of Object.values(resObj?.events?.splits || {})) {
+    const ratio = event.numerator / event.denominator;
+    if (!Number.isFinite(ratio) || ratio <= 0 || (ratio > 0.5 && ratio < 2)) continue;
+    if (!Number.isFinite(event.date)) continue;
+    const date = new Date(event.date * 1000).toISOString().slice(0, 10);
+    const start = dedup.findIndex(p => p.date === date);
+    if (start < 1) continue;
+    const previous = dedup[start - 1].close;
+    if (Math.abs(dedup[start].close * ratio / previous - 1) > 0.15) continue;
+    let end = start + 1;
+    while (end < dedup.length && Math.abs(dedup[end].close * ratio / previous - 1) <= 0.15) end++;
+    if (end === dedup.length || Math.abs(dedup[end].close / (dedup[end - 1].close * ratio) - 1) > 0.15) {
+      throw new Error(`Unresolved split price scale on ${date}`);
+    }
+    for (let i = start; i < end; i++) dedup[i].close *= ratio;
+  }
 
   return {
     points: dedup,

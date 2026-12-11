@@ -1,4 +1,4 @@
-import { UNIVERSE, TRADING_DAYS } from './_hybridEngine.js';
+import { UNIVERSE, TRADING_DAYS, parseYahooChartResult } from './_hybridEngine.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -14,7 +14,7 @@ export default async function handler(req, res) {
   async function fetchRange(symbol) {
     // A one-day close-to-close return needs the previous trading close.
     const queryRange = range === '1d' ? '5d' : range;
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=${queryRange}`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&events=splits&range=${queryRange}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
       signal: AbortSignal.timeout(5000),
@@ -22,20 +22,9 @@ export default async function handler(req, res) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const d = await resp.json();
     const resObj = d.chart?.result?.[0];
-    const timestamps = resObj?.timestamp || [];
-    const rawCloses = resObj?.indicators?.quote?.[0]?.close || [];
-    const adjCloses = resObj?.indicators?.adjclose?.[0]?.adjclose || rawCloses;
-    const closes = adjCloses.length === timestamps.length ? adjCloses : rawCloses;
-
-    const cleanDates = [];
-    const cleanPrices = [];
-    for (let i = 0; i < closes.length; i++) {
-      if (closes[i] != null && Number.isFinite(closes[i]) && closes[i] > 0) {
-        cleanDates.push(new Date(timestamps[i] * 1000).toISOString().split('T')[0]);
-        cleanPrices.push(Number(closes[i].toFixed(2)));
-      }
-    }
-    const livePrice = resObj?.meta?.regularMarketPrice;
+    const { points, livePrice } = parseYahooChartResult(resObj);
+    const cleanDates = points.map(p => p.date);
+    const cleanPrices = points.map(p => p.close);
     if (range === '1d') {
       return { cleanDates: cleanDates.slice(-2), cleanPrices: cleanPrices.slice(-2), livePrice };
     }

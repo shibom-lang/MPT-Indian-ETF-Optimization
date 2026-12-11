@@ -138,7 +138,7 @@ REPORT_DATE   = datetime.date.today().strftime('%d %B %Y')
 MAX_WEIGHT    = 0.45    # 45% cap per asset
 N_MC          = 10_000  # Monte Carlo portfolios
 TRADING_DAYS  = 252
-RAW_RETURN_THRESHOLD = 0.15   # flag |daily return| > 15% as artifact
+RAW_RETURN_THRESHOLD = 0.15   # tolerance when matching a reported split ratio
 
 # Hybrid Recalibration Parameters (Structural Anchor + Live EWMA Dynamics)
 HYBRID_ALPHA      = 0.35   # 65% Long-Term Structural Anchor + 35% Recent EWMA
@@ -150,18 +150,41 @@ SHRINK_DELTA      = 0.15   # Diagonal Ledoit-Wolf-style covariance shrinkage fac
 # STEP 1 — DATA DOWNLOAD & CLEANING
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _repair_split_prices(prices, splits, tolerance):
+    """Correct a temporary double adjustment only across a documented split."""
+    series = prices.dropna().astype(float).copy()
+    changed = []
+    for date, ratio in splits.dropna().items():
+        if not np.isfinite(ratio) or ratio <= 0 or 0.5 < ratio < 2 or date not in series.index:
+            continue
+        start = series.index.get_loc(date)
+        if start == 0:
+            continue
+        previous = series.iloc[start - 1]
+        if abs(series.iloc[start] * ratio / previous - 1) > tolerance:
+            continue
+        end = start + 1
+        while end < len(series) and abs(series.iloc[end] * ratio / previous - 1) <= tolerance:
+            end += 1
+        if end == len(series) or abs(series.iloc[end] / (series.iloc[end - 1] * ratio) - 1) > tolerance:
+            raise ValueError(f"Unresolved split price scale on {date}")
+        series.iloc[start:end] *= ratio
+        changed.extend(d.date().isoformat() for d in series.index[start:end])
+    return series, changed
+
+
 def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
                        threshold=RAW_RETURN_THRESHOLD, verbose=True):
     """
     Download adjusted closing prices from Yahoo Finance for the given tickers,
-    detect and linearly interpolate split/corporate-action artifacts, and
+    repair verified split-related price discontinuities, and
     return a clean DataFrame of prices.
 
     Args:
         tickers (list[str]): Yahoo Finance ticker symbols.
         start   (str): Start date in 'YYYY-MM-DD' format.
         end     (str): End date in 'YYYY-MM-DD' format.
-        threshold (float): Single-day |return| above this value is flagged as artifact.
+        threshold (float): Relative tolerance for matching a documented split ratio.
         verbose (bool): Print progress messages.
 
     Returns:
@@ -187,6 +210,7 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
         start=start,
         end=end,
         auto_adjust=True,
+        actions=True,
         progress=verbose,
         group_by='column',
     )
@@ -195,13 +219,16 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
     if isinstance(raw.columns, pd.MultiIndex):
         if 'Close' in raw.columns.get_level_values(0):
             prices = raw['Close'].copy()
+            splits = raw.get('Stock Splits', pd.DataFrame(index=prices.index)).copy()
         else:
             raise KeyError("No 'Close' level found in downloaded data.")
     else:
-        prices = raw.copy()
+        prices = raw[['Close']].rename(columns={'Close': all_symbols[0]})
+        splits = raw.reindex(columns=['Stock Splits']).rename(columns={'Stock Splits': all_symbols[0]})
 
     # Normalise column names to uppercase
     prices.columns = [c.upper() for c in prices.columns]
+    splits.columns = [c.upper() for c in splits.columns]
 
     # Resolve proxies if primary ticker has insufficient history (< 60 observations)
     min_obs = 60
@@ -212,6 +239,7 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
                 prox_up = prox.upper()
                 if prox_up in prices.columns and prices[prox_up].notna().sum() >= min_obs:
                     prices[p_up] = prices[prox_up]
+                    splits[p_up] = splits.get(prox_up, 0.0)
                     break
 
     # ── Identify available tickers with sufficient trading history ────────────
@@ -229,24 +257,13 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
     cleaned_dates = {}
 
     for col in prices_c.columns:
-        s = prices_c[col].dropna()
-        if len(s) < 2:
-            continue
-        chk = s.pct_change()
-        bad_idx = chk.index[chk.abs() > threshold].tolist()
-        if bad_idx:
-            nan_set = set()
-            for bad_dt in bad_idx:
-                pos = s.index.get_loc(bad_dt)
-                if pos > 0:
-                    nan_set.add(s.index[pos - 1])
-                nan_set.add(bad_dt)
-            s.loc[sorted(nan_set)] = np.nan
-            cleaned_dates[col] = sorted([str(d.date()) for d in nan_set])
+        events = splits.get(col, pd.Series(dtype=float))
+        series, changed = _repair_split_prices(prices_c[col], events[events != 0], threshold)
+        prices_c[col] = series
+        if changed:
+            cleaned_dates[col] = changed
             if verbose:
-                print(f"  ⚠️   {col}: cleaned artifacts on {cleaned_dates[col]}")
-        s = s.interpolate(method='time', limit=10).ffill()
-        prices_c[col] = s
+                print(f"  Corrected split price scale for {col} on {changed}")
 
     # Drop completely empty rows & fill minor holiday gaps per column without backfilling pre-listing history
     prices_c.dropna(how='all', inplace=True)
@@ -255,17 +272,6 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
     if verbose and len(available) < len(tickers):
         missing = [t for t in tickers if t not in available]
         print(f"  ⚠️   {len(missing)} ticker(s) unavailable or insufficient history (<{min_obs} days): {missing}")
-
-    # Verify cleaning
-    verify_ret = prices_c.pct_change(fill_method=None)
-    still_bad  = verify_ret.abs() > threshold
-    if still_bad.any().any():
-        count = int(still_bad.sum().sum())
-        if verbose:
-            print(f"  ⚠️   {count} artifact(s) could not be cleaned automatically.")
-    else:
-        if verbose:
-            print("  ✓ All data artifacts cleaned successfully.")
 
     return prices_c, available, cleaned_dates
 

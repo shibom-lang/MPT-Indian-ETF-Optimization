@@ -372,3 +372,13 @@ if __name__ == '__main__':
     print(f"  Results: {passed} passed, {failed} failed out of {len(tests)} tests")
     print("=" * 60)
     sys.exit(0 if failed == 0 else 1)
+
+
+def test_split_repair_keeps_legitimate_market_moves():
+    from src.mpt_core import _repair_split_prices
+    dates = pd.date_range('2019-12-18', periods=5)
+    prices = pd.Series([33.596, 0.3355, 0.3365, 33.65, 25], index=dates)
+    splits = pd.Series([100.0], index=dates[1:2])
+    repaired, changed = _repair_split_prices(prices, splits, 0.15)
+    np.testing.assert_allclose(repaired, [33.596, 33.55, 33.65, 33.65, 25])
+    assert changed == ['2019-12-19', '2019-12-20']

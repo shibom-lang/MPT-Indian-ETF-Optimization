@@ -606,7 +606,7 @@ const PORTFOLIOS = {
 
 async function syncHybridPortfolios() {
     try {
-        const res = await fetch('/api/compare');
+        const res = await fetch('/api/compare?model=3');
         if (!res.ok) return;
         const data = await res.json();
         if (!data?.portfolios) return;

@@ -115,3 +115,18 @@ for (const [name, engine] of [['root API', rootEngine], ['web API', webEngine]])
     );
   });
 }
+
+for (const [name, engine] of [['root API', rootEngine], ['web API', webEngine]]) {
+  test(`${name} corrects a split-scale round trip without erasing ordinary returns`, () => {
+    const timestamp = [1576627200, 1576713600, 1576800000, 1577059200, 1577145600];
+    const parse = (close, events) => engine.parseYahooChartResult({
+      timestamp: timestamp.slice(0, close.length), indicators: { quote: [{ close }] }, events,
+    }).points.map(p => p.close);
+    const events = { splits: { split: { date: timestamp[1], numerator: 100, denominator: 1 } } };
+    const repaired = parse([33.596, 0.3355, 0.3365, 33.65, 25], events);
+    assert.deepEqual(repaired.map(p => +p.toFixed(4)), [33.596, 33.55, 33.65, 33.65, 25]);
+    assert.deepEqual(parse(repaired, events), repaired);
+    assert.deepEqual(parse([33, 25, 26], {}), [33, 25, 26]);
+    assert.throws(() => parse([33.596, 0.3355], events), /Unresolved split/);
+  });
+}
