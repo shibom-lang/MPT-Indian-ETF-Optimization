@@ -327,7 +327,15 @@
             .correlation-values > div { padding: .4rem; border-radius: 3px; font-size: .8rem; }
             .correlation-values strong { display: block; }
         }
-    </style>
+     .study {margin-bottom:1.5rem;font-size:.88rem;line-height:1.55}
+.study h3 {margin:1.3rem 0 .6rem}
+.study select {max-width:100%;padding:.45rem;color:var(--ft-navy);background:transparent;border:1px solid currentColor;border-radius:4px;font:inherit}
+.study summary {cursor:pointer;font-weight:600}
+.study-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.study-grid article {border-top:2px solid var(--ft-navy);padding-top:.6rem}
+.study-grid strong {display:block;font: bold 1.45rem Georgia;margin:.4rem 0}
+@media(max-width:660px){.study-grid {grid-template-columns:1fr}.study select{display:block}}
+</style>
 </head>
 <body>
 
@@ -350,7 +358,7 @@
         <div>
             <h2 style="font-size:1.8rem; margin-bottom:0.25rem;">Quantitative Portfolio Compare Studio</h2>
             <p style="margin:0; font-size:0.88rem; color:var(--ft-text-muted);">
-                Live Hybrid Model (65% Multi-Year Anchor + 35% EWMA Decay) with 11 NSE ETFs &amp; Ledoit-Wolf Shrinkage
+                Live Hybrid Model (65% Multi-Year Anchor + 35% EWMA Decay) with 11 NSE ETFs &amp; 15% diagonal shrinkage
             </p>
         </div>
         <div id="data-status" style="font-size:0.8rem; color:var(--ft-navy); font-weight:700; font-family:'JetBrains Mono', monospace;">Loading live data…</div>
@@ -468,9 +476,49 @@
             Analysis is computed with historical trading daily returns (2019 to present). Past performance is not indicative of future returns. Educational research under NISM Research Analyst Series 15. Risk-free benchmark: 6.11% p.a. (RBI 91-Day T-Bill).
         </div>
     </div>
+        <section class="widget study" aria-labelledby="study-title">
+          <h2 id="study-title">Historical strategy tests</h2>
+          <p id="study-date"></p>
+          <label>Holding period <select id="study-years" aria-label="Holding period">
+            <option value="1">1 year</option><option value="3">3 years</option><option value="5" selected>5 years</option>
+          </select></label>
+          <div aria-live="polite" id="study-out"></div>
+          <h3>Market stress tests</h3>
+          <label>Event <select id="study-event"></select></label>
+          <p id="event-out" aria-live="polite"></p>
+          <details><summary>How to read these tests</summary>
+            <p>Each quarterly start uses earlier prices and the last available RBI 91-day bill yield. Funds need 253 earlier quotes. The eligible list changes over time and includes a Mid150 proxy. Five-year starts exclude Pharma due to limited training history. Overlapping periods share much of the same data.</p>
+            <p>Holding gains assume ₹1 lakh invested in fractional units without rebalancing, 0.05% execution cost per side, estimated fees and a simplified tax scenario using a 30% slab and unused equity exemption. Actual taxes vary. Drawdown measures the largest fall from a peak before exit costs.</p>
+            <p>Each event uses a fresh portfolio calculated before that period. Event returns are before fees and tax. Historical outcomes cannot predict future losses.</p>
+          </details>
+        </section>
+
 </div>
 
 <script type="module">
+import study from './src/validation.json';
+const byId = id => document.getElementById(id);
+const strategies = {sharpe:'Max Sharpe', minvol:'Minimum Volatility', equal:'Equal Weight'};
+const percentStudy = x => (100*x).toFixed(2)+'%';
+byId('study-date').textContent = 'Study through '+study.asOf+' · Portfolios calculated at each historical start, separate from today’s weights.';
+function showStudy(){
+  const data = study.holds[byId('study-years').value];
+  byId('study-out').innerHTML = '<p>'+data.equal.count+' overlapping starts · Cumulative gains after estimated costs and tax</p><div class="study-grid">'+
+    Object.entries(strategies).map(([key,name])=>{
+      const r=data[key];
+      return '<article><b>'+name+'</b><strong>'+percentStudy(r.median)+'</strong>Median gain<br>Worst ending return '+percentStudy(r.worst)+'<br>Worst drawdown '+percentStudy(r.drawdown)+'<br>Losses in '+r.losses+' of '+r.count+' starts</article>';
+    }).join('')+'</div>';
+}
+const eventSelect=byId('study-event');
+for(const dates of Object.keys(study.events)) eventSelect.add(new Option(dates,dates));
+function showEvent(){
+  byId('event-out').textContent='Before costs and taxes · '+Object.entries(strategies).map(([key,name])=>name+' '+percentStudy(study.events[eventSelect.value][key])).join(' · ');
+}
+byId('study-years').onchange=showStudy;
+eventSelect.onchange=showEvent;
+showStudy();
+showEvent();
+
 let charts = {};
 let compareData = null;
 let growthView = 'portfolios';
@@ -1069,7 +1117,7 @@ async function loadCompareData(force = false) {
     let cachedRaw = null;
     if (!force) {
         try {
-            const c = localStorage.getItem('etf_optima_hybrid_v3');
+            const c = localStorage.getItem('etf_optima_hybrid_v4');
             if (c) {
                 const parsed = JSON.parse(c);
                 if (Date.now() - parsed.ts <= 30 * 60 * 1000 && parsed.data?.portfolios) {
@@ -1086,7 +1134,7 @@ async function loadCompareData(force = false) {
         if (status) status.textContent = 'Loading live data…';
     }
 
-    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=3';
+    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=4';
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1094,7 +1142,7 @@ async function loadCompareData(force = false) {
         if (raw.error) throw new Error(raw.error);
 
         try {
-            localStorage.setItem('etf_optima_hybrid_v3', JSON.stringify({ ts: Date.now(), data: raw }));
+            localStorage.setItem('etf_optima_hybrid_v4', JSON.stringify({ ts: Date.now(), data: raw }));
         } catch (_) {}
         applyCompareRender(raw);
 

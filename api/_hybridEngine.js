@@ -441,6 +441,20 @@ export async function computeLiveHybridModel() {
 }
 
 export function computeHybridModel(rawResolved, rfInfo) {
+  // Adjacent observed market sessions only. Never compare a multi-session
+  // move with another fund's single-session move, or invent a zero return.
+  const calendar = [...new Set(rawResolved.filter(a => !a.excluded)
+    .flatMap(a => a.points.map(p => p.date)))].sort();
+  rawResolved = rawResolved.map(a => {
+    if (a.excluded) return a;
+    const prices = new Map(a.points.map(p => [p.date, p.close]));
+    const dailyMap = new Map();
+    for (let i = 1; i < calendar.length; i++) {
+      const prev = prices.get(calendar[i-1]), next = prices.get(calendar[i]);
+      if (prev > 0 && next > 0) dailyMap.set(calendar[i], next / prev - 1);
+    }
+    return {...a, dailyMap, obsCount: dailyMap.size, excluded: dailyMap.size < MIN_HISTORY_OBS};
+  });
   const excludedAssets = rawResolved.filter(r => r.excluded).map(r => ({
     id: r.meta.id,
     short: r.meta.short,
@@ -463,7 +477,7 @@ export function computeHybridModel(rawResolved, rfInfo) {
 
   // Daily return maps per asset
   const dailyMaps = resolved.map(r => r.dailyMap || seriesToDailyMap(r.points));
-  const dateSet = new Set();
+  const dateSet = new Set(calendar.slice(1));
   dailyMaps.forEach(m => { for (const d of m.keys()) dateSet.add(d); });
   const allDates = Array.from(dateSet).sort();
 
@@ -633,12 +647,11 @@ export function computeHybridModel(rawResolved, rfInfo) {
     equal: chartIndices.map(i => sEq.growth[i]),
   };
   for (let assetIdx = 0; assetIdx < n; assetIdx++) {
-    let c = 100;
-    const fullG = allDates.map(d => {
-      const r = dailyMaps[assetIdx].get(d);
-      if (r !== undefined) c *= (1 + r);
-      return Number(c.toFixed(4));
-    });
+    // Price performance includes the full change across gaps.
+    const points = resolved[assetIdx].points;
+    const quotes = new Map(points.map(p => [p.date, p.close]));
+    const fullG = allDates.map(d => quotes.has(d)
+      ? Number((100 * quotes.get(d) / points[0].close).toFixed(4)) : null);
     chartGrowth[tickers[assetIdx]] = chartIndices.map(i => fullG[i]);
   }
   const chartDD = {

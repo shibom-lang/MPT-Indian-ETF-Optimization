@@ -265,9 +265,9 @@ def download_and_clean(tickers=TICKERS, start=START_DATE, end=END_DATE,
             if verbose:
                 print(f"  Corrected split price scale for {col} on {changed}")
 
-    # Drop completely empty rows & fill minor holiday gaps per column without backfilling pre-listing history
+    # Keep missing quotes missing so returns only span adjacent observed sessions.
     prices_c.dropna(how='all', inplace=True)
-    prices_c = prices_c.ffill(limit=5)
+
 
     if verbose and len(available) < len(tickers):
         missing = [t for t in tickers if t not in available]
@@ -317,9 +317,9 @@ def compute_returns(prices, method='hybrid', hybrid_alpha=HYBRID_ALPHA,
 
     Pass method='static' to recover unweighted full-sample averages.
     """
-    daily_raw = prices.pct_change(fill_method=None)
+    daily_raw = prices.dropna(how='all').sort_index().pct_change(fill_method=None)
     daily = daily_raw.dropna(how='all')
-    corr = daily.corr(min_periods=min(60, max(2, len(daily))))
+    corr = daily.corr(min_periods=30)
 
     mu_lt = daily.mean(skipna=True) * TRADING_DAYS
     cov_lt = daily.cov(min_periods=30) * TRADING_DAYS
