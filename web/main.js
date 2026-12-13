@@ -965,15 +965,15 @@ function applyHybridModelPayload(data, fromCache = false) {
 }
 
 async function loadHybridModel() {
-    const cached = readCache('etf_optima_hybrid_v4', 30 * 60 * 1000);
+    const cached = readCache('etf_optima_hybrid_v6', 30 * 60 * 1000);
     if (cached) applyHybridModelPayload(cached, true);
 
     try {
-        const resp = await fetch('/api/compare?model=4');
+        const resp = await fetch('/api/compare?model=6');
         if (!resp.ok) return;
         const data = await resp.json();
         if (!data?.portfolios) return;
-        writeCache('etf_optima_hybrid_v4', data);
+        writeCache('etf_optima_hybrid_v6', data);
         applyHybridModelPayload(data);
     } catch (_) {}
 }

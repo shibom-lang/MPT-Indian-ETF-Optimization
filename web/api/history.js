@@ -77,7 +77,7 @@ export default async function handler(req, res) {
         const low52w = Math.min(...cleanPrices);
 
         // Downsample long chart series (2y/5y) to <= 320 points to keep Vercel Hobby transfers slim
-        const stride = Math.max(1, Math.floor(cleanDates.length / 320));
+        const stride = req.query?.daily === '1' ? 1 : Math.max(1, Math.floor(cleanDates.length / 320));
         const sampledDates = [];
         const sampledPrices = [];
         const sampledNorm = [];

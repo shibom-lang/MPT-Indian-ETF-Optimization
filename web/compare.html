@@ -335,6 +335,11 @@
 .study-grid article {border-top:2px solid var(--ft-navy);padding-top:.6rem}
 .study-grid strong {display:block;font: bold 1.45rem Georgia;margin:.4rem 0}
 @media(max-width:660px){.study-grid {grid-template-columns:1fr}.study select{display:block}}
+ .growth-tools {display:flex;flex-wrap:wrap;align-items:baseline;gap:.75rem 1.25rem;margin-bottom:1rem;font-size:.85rem}
+.growth-tools select {padding:.4rem;color:inherit;background:transparent;max-width:100%;border:1px solid var(--ft-border);border-radius:4px}
+.growth-tools summary {cursor:pointer;font-weight:bold}
+#fund-starts {line-height:1.7;margin-top:.5rem}
+#growth-legend button[aria-pressed="false"] {opacity:.55;text-decoration:line-through}
 </style>
 </head>
 <body>
@@ -400,7 +405,15 @@
         <!-- ── Growth Chart ── -->
         <div class="section-head">
             <h2>Cumulative Growth (₹100 Invested)</h2>
-            <p class="chart-note">Historical simulation using today’s portfolio weights, rebalanced daily across funds with available returns.</p>
+            <label id="growth-controls" hidden>ETF period
+                <select id="growth-period" style="padding:.45rem;background:transparent;color:inherit;font:inherit">
+                    <option value="1d">1 day</option><option value="5d">5 days</option>
+                    <option value="1mo">1 month</option><option value="3mo">3 months</option>
+                    <option value="6mo">6 months</option><option value="1y">1 year</option>
+                    <option value="2y">2 years</option><option value="5y">5 years</option>
+                    <option value="full" selected>By start year</option>
+                </select>
+            </label>
             <div class="view-tabs">
                 <button class="view-tab active" onclick="setGrowthView('portfolios')">Portfolios</button>
                 <button class="view-tab" onclick="setGrowthView('etfs')">Individual ETFs</button>
@@ -408,7 +421,12 @@
             </div>
         </div>
         <div class="widget" style="margin-bottom:1.5rem;">
-            <div class="chart-legend" id="growth-legend"></div>
+            <div class="growth-tools">
+                <label id="year-wrap">Start year <select id="growth-year"></select></label>
+                <label id="mode-wrap">Compare from <select id="growth-mode"><option value="available">Available history</option><option value="common">Common history</option></select></label>
+                <details><summary>ETF data availability</summary><div id="fund-starts"></div></details>
+            </div>
+            <p id="growth-note" role="status" style="font-size:.84rem;line-height:1.5;margin:0 0 1rem"></p><div class="chart-legend" id="growth-legend"></div>
             <div class="chart-wrap chart-h380">
                 <canvas id="growthChart"></canvas>
             </div>
@@ -712,25 +730,115 @@ function buildGrowthDatasets(data) {
     return all;
 }
 
-function renderGrowthChart(data) {
-    const datasets = buildGrowthDatasets(data);
-    const labels = data.dates;
-
-    const legendEl = document.getElementById('growth-legend');
-    if (legendEl) {
-        legendEl.innerHTML = datasets.map(ds => `
-            <div class="legend-item" onclick="toggleDs('growthChart','${ds.label}')">
-                <div class="legend-dot" style="background:${ds.borderColor}"></div>
-                ${ds.label}
-            </div>`).join('');
+const hiddenGrowth = new Set();
+let growthRequest = 0;
+let historyCache;
+for (const id of ['growth-period','growth-mode','growth-year']) {
+    byId(id).onchange = () => { if (id === 'growth-period') hiddenGrowth.clear(); renderGrowthChart(compareData); };
+}
+async function renderGrowthChart(data) {
+    const request = ++growthRequest;
+    const note = byId('growth-note');
+    const legendEl = byId('growth-legend');
+    const year = byId('growth-year');
+    const years = [...new Set(data.dates.map(d => d.slice(0,4)))];
+    if (year.length !== years.length || year.options[0]?.value !== years[0]) {
+        year.replaceChildren(...years.map(y => new Option(y,y)));
     }
-
+    byId('fund-starts').replaceChildren(...data.tickers.map(t => {
+        const row = document.createElement('div');
+        const idx = data.growth[t]?.findIndex(Number.isFinite);
+        row.textContent = t + ' · ' + (data.historySources?.[t] || '') + ' · ' + (data.dates[idx] || 'Unavailable');
+        return row;
+    }));
+    byId('growth-controls').hidden = growthView !== 'etfs';
+    byId('mode-wrap').hidden = growthView === 'portfolios';
+    const period = growthView === 'etfs' ? byId('growth-period').value : 'full';
+    byId('year-wrap').hidden = period !== 'full';
+    let labels = data.dates;
+    let datasets = buildGrowthDatasets(data);
+    if (period !== 'full') {
+        destroyChart('growthChart');
+        legendEl.replaceChildren();
+        note.textContent = 'Loading ETF price history…';
+        try {
+            if (historyCache?.period !== period || Date.now()-historyCache.time > 180000) {
+                const response = await fetch('/api/history?period=' + period + '&daily=1');
+                if (!response.ok) throw Error();
+                const funds = Object.values(await response.json()).filter(d => d.dates?.length && d.normalised?.length);
+                if (request !== growthRequest) return;
+                if (!funds.length) throw Error();
+                historyCache = {period, funds, time:Date.now()};
+            }
+            const {funds} = historyCache;
+            labels = [...new Set(funds.flatMap(d => d.dates))].sort();
+            datasets = funds.map(d => {
+                const values = new Map(d.dates.map((date,i) => [date,d.normalised[i]]));
+                return {label:d.name, data:labels.map(date => values.get(date) ?? null),
+                    borderColor:d.color, borderWidth:2, pointRadius:0, tension:0.1, spanGaps:true};
+            });
+        } catch {
+            if (request === growthRequest) note.textContent = 'ETF history unavailable. Choose another period or try again.';
+            return;
+        }
+    }
+    const common = growthView !== 'portfolios' && byId('growth-mode').value === 'common';
+    const visible = datasets.filter(ds => !hiddenGrowth.has(ds.label));
+    const selected = labels.map((date,i) => i).filter(i =>
+        (period !== 'full' || labels[i].slice(0,4) >= year.value) &&
+        (!common || visible.every(ds => Number.isFinite(ds.data[i]))));
+    labels = selected.map(i => labels[i]);
+    datasets.forEach(ds => {
+        ds.hidden = hiddenGrowth.has(ds.label);
+        ds.spanGaps = true;
+        const base = ds.data[selected.find(i => Number.isFinite(ds.data[i]))];
+        ds.data = selected.map(i => Number.isFinite(ds.data[i]) && base > 0
+            ? Number((100 * ds.data[i] / base).toFixed(4)) : null);
+    });
+    const late = [];
+    legendEl.replaceChildren();
+    datasets.forEach(ds => {
+        const start = ds.data.findIndex(Number.isFinite);
+        if (!ds.hidden && start > 0) late.push(ds.label + ' from ' + labels[start]);
+        const button = document.createElement('button');
+        button.className = 'legend-item';
+        button.setAttribute('aria-pressed', String(!ds.hidden));
+        button.onclick = () => {
+            if (ds.hidden) hiddenGrowth.delete(ds.label);
+            else if (visible.length > 1) hiddenGrowth.add(ds.label);
+            renderGrowthChart(data);
+        };
+        const dot = document.createElement('span');
+        dot.className = 'legend-dot';
+        dot.style.background = ds.borderColor;
+        button.append(dot,ds.label);
+        legendEl.append(button);
+    });
+    if (!labels.length || !visible.length) {
+        destroyChart('growthChart');
+        note.textContent = 'No shared dates. Change the selected funds or choose available history.';
+        return;
+    }
+    note.textContent = labels[0] + ' – ' + labels.at(-1) +
+        (common ? ' · Selected series share the same trading dates.' : '') +
+        (growthView !== 'etfs' ? ' · Portfolios use today’s weights, rebalanced daily across available funds.' : '') +
+        (growthView !== 'portfolios' ? ' · Each ETF starts at ₹100 on its first available date.' : '') +
+        (late.length ? ' Shorter histories: ' + late.join(' · ') : '');
     destroyChart('growthChart');
     const opts = ftChartDefaults();
     opts.interaction = { mode: 'index', intersect: false };
     opts.plugins.tooltip.callbacks = { label: ctx => ` ${ctx.dataset.label}: ₹${ctx.parsed.y.toFixed(2)}` };
     opts.scales.y.title = { display: true, text: 'Value (₹100 Invested)', color: '#5A5047', font: { size: 10, weight: 'bold' } };
 
+    if (labels.length > 30) {
+        const dates = labels;
+        labels = dates.map(date => Date.parse(date));
+        opts.scales.x.type = 'linear';
+        opts.scales.x.min = labels[0];
+        opts.scales.x.max = labels.at(-1);
+        opts.scales.x.ticks.callback = value => new Date(value).toISOString().slice(0,10);
+        opts.plugins.tooltip.callbacks.title = items => dates[items[0].dataIndex];
+    }
     charts['growthChart'] = new Chart(
         document.getElementById('growthChart').getContext('2d'),
         { type: 'line', data: { labels, datasets }, options: opts }
@@ -738,6 +846,7 @@ function renderGrowthChart(data) {
 }
 
 window.setGrowthView = function(v) {
+    hiddenGrowth.clear();
     growthView = v;
     document.querySelectorAll('.view-tab').forEach(b => b.classList.remove('active'));
     const btn = document.querySelector(`.view-tab[onclick*="'${v}'"]`);
@@ -1117,7 +1226,7 @@ async function loadCompareData(force = false) {
     let cachedRaw = null;
     if (!force) {
         try {
-            const c = localStorage.getItem('etf_optima_hybrid_v4');
+            const c = localStorage.getItem('etf_optima_hybrid_v6');
             if (c) {
                 const parsed = JSON.parse(c);
                 if (Date.now() - parsed.ts <= 30 * 60 * 1000 && parsed.data?.portfolios) {
@@ -1134,7 +1243,7 @@ async function loadCompareData(force = false) {
         if (status) status.textContent = 'Loading live data…';
     }
 
-    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=4';
+    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=6';
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1142,7 +1251,7 @@ async function loadCompareData(force = false) {
         if (raw.error) throw new Error(raw.error);
 
         try {
-            localStorage.setItem('etf_optima_hybrid_v4', JSON.stringify({ ts: Date.now(), data: raw }));
+            localStorage.setItem('etf_optima_hybrid_v6', JSON.stringify({ ts: Date.now(), data: raw }));
         } catch (_) {}
         applyCompareRender(raw);
 

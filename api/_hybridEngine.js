@@ -418,6 +418,7 @@ export async function computeLiveHybridModel() {
       primaryRes = await fetchYahooSeries(u.id, '2019');
     } catch (_) {}
 
+    let sourceSymbol = u.id;
     let histPoints = primaryRes?.points || [];
     const livePrice = primaryRes?.livePrice || u.fbPrice;
 
@@ -426,11 +427,12 @@ export async function computeLiveHybridModel() {
         const proxyRes = await fetchYahooSeries(u.histProxy, '2019');
         if (proxyRes.points.length >= 60) {
           histPoints = proxyRes.points;
+          sourceSymbol = u.histProxy;
         }
       } catch (_) {}
     }
 
-    return evaluateAssetEligibility(u, histPoints, livePrice);
+    return {...evaluateAssetEligibility(u, histPoints, livePrice), sourceSymbol};
   });
 
   const [rfInfo, rawResolved] = await Promise.all([
@@ -634,30 +636,23 @@ export function computeHybridModel(rawResolved, rfInfo) {
     };
   }
 
-  // Downsample time series nicely for chart rendering (~240 points)
-  const stride = Math.max(1, Math.floor(allDates.length / 240));
-  const chartIndices = [];
-  for (let i = 0; i < allDates.length; i += stride) chartIndices.push(i);
-  if (chartIndices[chartIndices.length - 1] !== allDates.length - 1) chartIndices.push(allDates.length - 1);
-
-  const chartDates = chartIndices.map(i => allDates[i]);
+  // Preserve daily endpoints for calendar-year and shared-date rebasing.
+  const chartDates = calendar;
+  const sampled = (series, initial) => [initial, ...series];
   const chartGrowth = {
-    maxsharpe: chartIndices.map(i => sSh.growth[i]),
-    minvol: chartIndices.map(i => sMv.growth[i]),
-    equal: chartIndices.map(i => sEq.growth[i]),
+    maxsharpe: sampled(sSh.growth, 100),
+    minvol: sampled(sMv.growth, 100),
+    equal: sampled(sEq.growth, 100),
   };
-  for (let assetIdx = 0; assetIdx < n; assetIdx++) {
-    // Price performance includes the full change across gaps.
-    const points = resolved[assetIdx].points;
+  resolved.forEach(({points}, i) => {
     const quotes = new Map(points.map(p => [p.date, p.close]));
-    const fullG = allDates.map(d => quotes.has(d)
+    chartGrowth[tickers[i]] = chartDates.map(d => quotes.has(d)
       ? Number((100 * quotes.get(d) / points[0].close).toFixed(4)) : null);
-    chartGrowth[tickers[assetIdx]] = chartIndices.map(i => fullG[i]);
-  }
+  });
   const chartDD = {
-    maxsharpe: chartIndices.map(i => sSh.dd[i]),
-    minvol: chartIndices.map(i => sMv.dd[i]),
-    equal: chartIndices.map(i => sEq.dd[i]),
+    maxsharpe: sampled(sSh.dd, 0),
+    minvol: sampled(sMv.dd, 0),
+    equal: sampled(sEq.dd, 0),
   };
 
   // Monte Carlo (1,200 capped-simplex portfolios in < 5ms, lightweight payload)
@@ -725,7 +720,7 @@ export function computeHybridModel(rawResolved, rfInfo) {
       max_weight: MAX_WEIGHT,
     },
     meta: {
-      start: allDates[0],
+      start: calendar[0],
       end: allDates[allDates.length - 1],
       n_days: allDates.length,
       rf: Number((liveRf * 100).toFixed(2)),
@@ -742,6 +737,7 @@ export function computeHybridModel(rawResolved, rfInfo) {
       equal:     { name: 'Equal Weight', color: '#990F3D', weights: fmtWeightMap(wEqual), metrics: computePortMetrics(wEqual, sEq) },
     },
     asset_stats,
+    historySources: Object.fromEntries(resolved.map(r => [r.meta.short, r.sourceSymbol || r.meta.id])),
     dates: chartDates,
     growth: chartGrowth,
     drawdown: chartDD,

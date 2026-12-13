@@ -757,6 +757,9 @@ function renderMainChart(data) {
     const lastDate = dates[dates.length - 1];
     const rangeEl = document.getElementById('chart-period-range');
     rangeEl.textContent = firstDate === lastDate ? firstDate : `${firstDate} – ${lastDate}`;
+    const late = items.filter(([,d]) => d.dates[0] > firstDate)
+        .map(([,d]) => d.name + ' from ' + d.dates[0]);
+    if (late.length) rangeEl.textContent += ' · Shorter histories: ' + late.join(' · ');
     // Long histories are sampled at different intervals. Space them by elapsed time.
     const useElapsedTime = dates.length > 1 && ['2y', '5y'].includes(currentPeriod);
     const labels = useElapsedTime ? dates.map(date => Date.parse(date)) : dates;
