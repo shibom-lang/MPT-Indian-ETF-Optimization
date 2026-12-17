@@ -1143,29 +1143,47 @@ function renderAccountUI() {
     });
 }
 
+let accountRequest = 0;
 async function refreshAccountState() {
+    const request = ++accountRequest;
     try {
-        const res = await fetch('/api/portfolios', { credentials: 'include' });
-        if (!res.ok) return;
+        const res = await fetch('/api/portfolios', { credentials: 'include', cache: 'no-store' });
+        if (!res.ok) return false;
         const data = await res.json();
+        if (request !== accountRequest) return false;
         currentUser = data.authenticated ? data.user : null;
         savedPortfolios = Array.isArray(data.portfolios) ? data.portfolios : [];
         renderAccountUI();
-    } catch (_) {}
+        return Boolean(currentUser?.id);
+    } catch {
+        return false;
+    }
 }
 
 async function initAuth() {
-    const params = new URLSearchParams(window.location.search);
-    const verifier = params.get('neon_auth_session_verifier');
+    const url = new URL(window.location.href);
+    const verifier = url.searchParams.get('neon_auth_session_verifier');
+    const returning = verifier || url.searchParams.has('auth_return');
+    if (returning) {
+        url.searchParams.delete('neon_auth_session_verifier');
+        url.searchParams.delete('auth_return');
+        window.history.replaceState({}, '', url);
+    }
     if (verifier) {
         try {
-            await fetch(`/api/auth?action=get-session&neon_auth_session_verifier=${encodeURIComponent(verifier)}`, {
-                credentials: 'include',
-            });
-        } catch (_) {}
-        window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+            const res = await fetch('/api/auth?action=get-session&neon_auth_session_verifier=' + encodeURIComponent(verifier),
+                { credentials: 'include', cache: 'no-store' });
+            if (!res.ok) throw Error();
+        } catch {
+            openAuthModal();
+            showAuthToast('Could not complete sign-in. Please try again.', true);
+            return;
+        }
     }
-    await refreshAccountState();
+    if (!await refreshAccountState() && returning) {
+        openAuthModal();
+        showAuthToast('No active session was confirmed. Please try signing in again.', true);
+    }
 }
 
 async function handleGoogleSignIn() {
@@ -1179,7 +1197,7 @@ async function handleGoogleSignIn() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 provider: 'google',
-                callbackURL: `${window.location.origin}/`,
+                callbackURL: `${window.location.origin}/?auth_return=1`,
             }),
         });
         const data = await res.json();
@@ -1208,9 +1226,12 @@ async function handleEmailAuth() {
         return;
     }
 
-    const action = authMode === 'signup' ? 'sign-up/email' : 'sign-in/email';
+    const creating = authMode === 'signup';
+    const action = creating ? 'sign-up/email' : 'sign-in/email';
     const submitBtn = document.getElementById('auth-submit-btn');
+    if (submitBtn?.disabled) return;
     if (submitBtn) submitBtn.disabled = true;
+    document.getElementById('auth-mode-toggle').disabled = true;
     showAuthToast(authMode === 'signup' ? 'Creating your account...' : 'Signing in...');
 
     try {
@@ -1229,7 +1250,17 @@ async function handleEmailAuth() {
             throw new Error(data?.message || data?.error || 'Authentication failed.');
         }
 
-        await refreshAccountState();
+        if (!await refreshAccountState()) {
+            if (creating && data?.user && data.token === null) {
+                toggleAuthMode();
+                document.getElementById('auth-password-input').value = '';
+                showAuthToast('Check your email for a verification link, then sign in.');
+            } else {
+                showAuthToast('Could not confirm your session. Please try signing in again.', true);
+            }
+            return;
+        }
+        document.getElementById('auth-password-input').value = '';
         showAuthToast('Signed in successfully!');
         setTimeout(async () => {
             const modal = document.getElementById('auth-modal');
@@ -1244,6 +1275,7 @@ async function handleEmailAuth() {
         showAuthToast(err.message || 'Could not authenticate.', true);
     } finally {
         if (submitBtn) submitBtn.disabled = false;
+        document.getElementById('auth-mode-toggle').disabled = false;
     }
 }
 window.handleEmailAuth = handleEmailAuth;

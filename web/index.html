@@ -881,24 +881,26 @@
                 <span>or continue with email</span>
             </div>
 
+            <form id="email-auth-form" onsubmit="event.preventDefault(); handleEmailAuth()">
             <div class="auth-field" id="auth-name-field" style="display:none;">
                 <label>Full Name</label>
                 <input type="text" id="auth-name-input" class="auth-input" placeholder="Surajit Das">
             </div>
             <div class="auth-field">
                 <label>Email</label>
-                <input type="email" id="auth-email-input" class="auth-input" placeholder="you@example.com">
+                <input type="email" id="auth-email-input" required autocomplete="email" class="auth-input" placeholder="you@example.com">
             </div>
             <div class="auth-field">
                 <label>Password</label>
-                <input type="password" id="auth-password-input" class="auth-input" placeholder="Minimum 8 characters">
+                <input type="password" id="auth-password-input" required class="auth-input" placeholder="Minimum 8 characters">
             </div>
-            <button id="auth-submit-btn" class="btn-submit-auth" onclick="handleEmailAuth()">Sign In</button>
+            <button id="auth-submit-btn" class="btn-submit-auth" type="submit">Sign In</button>
+            </form>
             <div class="auth-mode-switch">
                 <span id="auth-mode-prompt">New user?</span>
                 <button type="button" id="auth-mode-toggle" onclick="toggleAuthMode()">Create free account</button>
             </div>
-            <div id="auth-toast" class="auth-toast" style="display:none;"></div>
+            <div id="auth-toast" role="status" class="auth-toast" style="display:none;"></div>
         </div>
     </dialog>
 
