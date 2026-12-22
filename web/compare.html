@@ -1226,7 +1226,7 @@ async function loadCompareData(force = false) {
     let cachedRaw = null;
     if (!force) {
         try {
-            const c = localStorage.getItem('etf_optima_hybrid_v6');
+            const c = localStorage.getItem('etf_optima_hybrid_v7');
             if (c) {
                 const parsed = JSON.parse(c);
                 if (Date.now() - parsed.ts <= 30 * 60 * 1000 && parsed.data?.portfolios) {
@@ -1243,7 +1243,7 @@ async function loadCompareData(force = false) {
         if (status) status.textContent = 'Loading live data…';
     }
 
-    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=6';
+    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=7';
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1251,7 +1251,7 @@ async function loadCompareData(force = false) {
         if (raw.error) throw new Error(raw.error);
 
         try {
-            localStorage.setItem('etf_optima_hybrid_v6', JSON.stringify({ ts: Date.now(), data: raw }));
+            localStorage.setItem('etf_optima_hybrid_v7', JSON.stringify({ ts: Date.now(), data: raw }));
         } catch (_) {}
         applyCompareRender(raw);
 

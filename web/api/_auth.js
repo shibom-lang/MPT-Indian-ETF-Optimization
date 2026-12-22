@@ -41,15 +41,15 @@ export async function getAuthenticatedSession(req) {
 }
 
 export async function ensureUserProfile(user) {
-  if (!user || !user.id || !user.email) return;
-  await query(
-    `INSERT INTO public.profiles (id, email, full_name, avatar_url, updated_at)
-     VALUES ($1, $2, $3, $4, NOW())
+  if (!user?.id || !user.email) return { connected: false };
+  // The documented profile schema has no avatar_url. The session supplies the image.
+  return query(
+    `INSERT INTO public.profiles (id, email, full_name, updated_at)
+     VALUES ($1, $2, $3, NOW())
      ON CONFLICT (id) DO UPDATE
        SET email = EXCLUDED.email,
            full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),
-           avatar_url = COALESCE(EXCLUDED.avatar_url, public.profiles.avatar_url),
            updated_at = NOW()`,
-    [user.id, user.email, user.name || null, user.image || null]
+    [user.id, user.email, user.name || null]
   );
 }

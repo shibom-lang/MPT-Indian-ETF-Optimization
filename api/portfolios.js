@@ -15,13 +15,41 @@ function normalizeHoldings(holdings) {
       ? Object.entries(holdings)
       : [];
 
-  return entries
-    .map(([ticker, weight]) => ({
-      ticker: String(ticker || '').trim().toUpperCase(),
-      weight: Number(weight),
-    }))
-    .filter((h) => h.ticker && Number.isFinite(h.weight) && h.weight > 0 && h.weight <= 1.0001)
-    .map((h) => ({ ticker: h.ticker, weight: Math.min(1, Number(h.weight.toFixed(4))) }));
+  const seen = new Set();
+  const rows = [];
+  let sum = 0;
+  for (const [symbol, value] of entries) {
+    const ticker = typeof symbol === 'string' && symbol.trim().toUpperCase();
+    const weight = typeof value === 'string' && value.trim() ? Number(value) : value;
+    if (!ticker || seen.has(ticker) || !Number.isFinite(weight) || weight < 0 || weight > 1) return [];
+    seen.add(ticker);
+    if (weight > 0) rows.push({ ticker, weight });
+    sum += weight;
+  }
+  // Accept small discrepancies from older clients displaying two decimal percentages.
+  if (Math.abs(sum - 1) > 0.00051) return [];
+  // Leave the largest positions alone when repairing a rounding shortfall.
+  // Proportional scaling could exceed a cap already reached by a holding.
+  const residual = 1 - sum;
+  if (residual > 1e-12) {
+    const recipients = rows.filter(row => row.weight < 1 / rows.length);
+    const targets = recipients.length ? recipients : rows;
+    for (const row of targets) row.weight += residual / targets.length;
+  } else if (residual < -1e-12) {
+    for (const row of rows) row.weight /= sum;
+  }
+  return rows;
+}
+
+// The SQL schema stores NUMERIC(5,4). Assign the remaining basis points to
+// the largest remainders so independent rounding cannot change the total.
+function storageWeights(holdings) {
+  const parts = holdings.map(({ticker, weight}) => {
+    const exact = weight * 10000;
+    return { ticker, units: Math.floor(exact), remainder: exact % 1 };
+  }).sort((a, b) => b.remainder - a.remainder);
+  const left = 10000 - parts.reduce((sum, row) => sum + row.units, 0);
+  return parts.map(({ticker, units}, i) => ({ ticker, weight: (units + (i < left ? 1 : 0)) / 10000 }));
 }
 
 export default async function handler(req, res) {
@@ -37,7 +65,8 @@ export default async function handler(req, res) {
     );
 
     if (!dbResult.connected) {
-      return res.status(200).json({
+      return res.status(503).json({
+        error: 'Portfolio storage unavailable.',
         database: 'offline',
         provider: 'Neon Serverless Postgres',
         authenticated: false,
@@ -52,28 +81,30 @@ export default async function handler(req, res) {
     let portfolios = [];
 
     if (user) {
-      await ensureUserProfile(user);
       const saved = await query(
         `SELECT p.id, p.name, p.strategy, p.investment_amount,
-                p.expected_return, p.annual_volatility, p.sharpe_ratio, p.created_at,
-                COALESCE(
-                  json_agg(
-                    json_build_object('ticker', h.ticker, 'weight', h.weight)
-                    ORDER BY h.weight DESC
-                  ) FILTER (WHERE h.ticker IS NOT NULL),
-                  '[]'::json
-                ) AS holdings
+                p.created_at,
+                COALESCE(run.expected_return, (to_jsonb(p)->>'expected_return')::numeric) AS expected_return,
+                COALESCE(run.annual_volatility, (to_jsonb(p)->>'annual_volatility')::numeric) AS annual_volatility,
+                COALESCE(run.sharpe_ratio, (to_jsonb(p)->>'sharpe_ratio')::numeric) AS sharpe_ratio,
+                COALESCE(run.metrics_meta->'saved_targets', (
+                  SELECT jsonb_agg(jsonb_build_object('ticker', h.ticker, 'weight', h.weight)
+                                   ORDER BY h.weight DESC)
+                  FROM public.portfolio_holdings h WHERE h.portfolio_id = p.id
+                ), '[]'::jsonb) AS holdings
          FROM public.portfolios p
-         LEFT JOIN public.portfolio_holdings h ON h.portfolio_id = p.id
+         LEFT JOIN LATERAL (
+           SELECT expected_return, annual_volatility, sharpe_ratio, metrics_meta
+           FROM public.backtest_runs r WHERE r.portfolio_id = p.id
+           ORDER BY r.executed_at ASC LIMIT 1
+         ) run ON true
          WHERE p.user_id = $1
-         GROUP BY p.id
          ORDER BY p.created_at DESC
          LIMIT 50`,
         [user.id]
       );
-      if (saved.connected) {
-        portfolios = saved.rows;
-      }
+      if (!saved.connected) return res.status(503).json({ error: 'Could not retrieve saved portfolios.' });
+      portfolios = saved.rows;
     }
 
     return res.status(200).json({
@@ -99,62 +130,62 @@ export default async function handler(req, res) {
   if (req.method === 'POST') {
     try {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-      const name = String(body.name || '').trim().slice(0, 120);
-      const strategy = String(body.strategy || 'maxsharpe').trim().slice(0, 40);
-      const amount = Number(body.investment_amount);
-      const normalizedHoldings = normalizeHoldings(body.holdings);
-      const metrics = body.metrics || {};
-
-      if (!name || !Number.isFinite(amount) || amount <= 0 || normalizedHoldings.length === 0) {
-        return res.status(400).json({
-          error: 'Valid portfolio name, positive investment amount, and holdings are required.',
-        });
+      const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 120) : '';
+      const strategy = body?.strategy ?? 'maxsharpe';
+      const capital = body?.investment_amount;
+      const amount = typeof capital === 'string' ? Number(capital) : capital;
+      const holdings = normalizeHoldings(body?.holdings);
+      const { expected_return, annual_volatility, sharpe_ratio } = body?.metrics || {};
+      const metrics = [expected_return, annual_volatility, sharpe_ratio];
+      const hasMetrics = metrics.some(v => v != null);
+      if (!name || !['maxsharpe', 'minvol', 'equal', 'custom'].includes(strategy)
+          || !Number.isFinite(amount) || amount < 0.01 || amount > 9999999999.99
+          || !holdings.length || (hasMetrics && (!metrics.every(v => Number.isFinite(v) && Math.abs(v) < 99.99995)
+          || annual_volatility < 0))) {
+        return res.status(400).json({ error: 'Check the portfolio details and ensure weights total 100%.' });
       }
 
-      await ensureUserProfile(user);
+      const profile = await ensureUserProfile(user);
+      if (!profile.connected) return res.status(503).json({ error: 'Could not sync your profile.' });
 
-      const expRet = Number.isFinite(Number(metrics.expected_return)) ? Number(metrics.expected_return) : null;
-      const annVol = Number.isFinite(Number(metrics.annual_volatility)) ? Number(metrics.annual_volatility) : null;
-      const sharpe = Number.isFinite(Number(metrics.sharpe_ratio)) ? Number(metrics.sharpe_ratio) : null;
-
+      // A single statement rolls back the portfolio if any holding or metric fails.
+      // The documented schema stores metrics on backtest_runs only. The snapshot
+      // retains unrounded weights and reads also support legacy portfolio columns.
       const inserted = await query(
-        `INSERT INTO public.portfolios
-           (user_id, name, strategy, investment_amount, expected_return, annual_volatility, sharpe_ratio)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, name, strategy, investment_amount, expected_return, annual_volatility, sharpe_ratio, created_at`,
-        [user.id, name, strategy, amount, expRet, annVol, sharpe]
-      );
-
-      if (!inserted.connected || !inserted.rows[0]) {
-        return res.status(500).json({ error: inserted.error || 'Failed to save portfolio' });
-      }
-
-      const portfolio = inserted.rows[0];
-
-      for (const h of normalizedHoldings) {
-        await query(
-          `INSERT INTO public.portfolio_holdings (portfolio_id, ticker, weight)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (portfolio_id, ticker) DO UPDATE SET weight = EXCLUDED.weight`,
-          [portfolio.id, h.ticker, h.weight]
-        );
-      }
-
-      if (expRet !== null && annVol !== null && sharpe !== null) {
-        await query(
-          `INSERT INTO public.backtest_runs
+        `WITH targets AS (
+           SELECT * FROM jsonb_to_recordset($5::jsonb) AS h(ticker text, weight numeric)
+         ), saved AS (
+           INSERT INTO public.portfolios (user_id, name, strategy, investment_amount)
+           SELECT $1, $2, $3, $4
+           WHERE NOT EXISTS (
+             SELECT 1 FROM targets t LEFT JOIN public.etf_universe u ON u.ticker = t.ticker
+             WHERE u.is_active IS NOT TRUE
+           )
+           RETURNING id, name, strategy, investment_amount, created_at
+         ), items AS (
+           INSERT INTO public.portfolio_holdings (portfolio_id, ticker, weight)
+           SELECT saved.id, t.ticker, t.weight FROM saved CROSS JOIN targets t
+         ), snapshot AS (
+           INSERT INTO public.backtest_runs
              (portfolio_id, expected_return, annual_volatility, sharpe_ratio, metrics_meta)
-           VALUES ($1, $2, $3, $4, $5::jsonb)`,
-          [portfolio.id, expRet, annVol, sharpe, JSON.stringify(metrics)]
-        );
-      }
-
+           SELECT id, $6::numeric, $7::numeric, $8::numeric, $9::jsonb FROM saved
+           WHERE $6::numeric IS NOT NULL
+         )
+         SELECT * FROM saved`,
+        [user.id, name, strategy, amount, JSON.stringify(storageWeights(holdings)),
+          expected_return ?? null, annual_volatility ?? null, sharpe_ratio ?? null,
+          JSON.stringify({ expected_return, annual_volatility, sharpe_ratio, saved_targets: holdings })]
+      );
+      if (!inserted.connected) return res.status(503).json({ error: 'Could not save the complete portfolio.' });
+      if (!inserted.rows.length) return res.status(400).json({ error: 'Unknown or inactive ETF.' });
       return res.status(201).json({
         success: true,
-        portfolio: { ...portfolio, holdings: normalizedHoldings },
+        portfolio: { ...inserted.rows[0], expected_return, annual_volatility, sharpe_ratio,
+          holdings: hasMetrics ? holdings : storageWeights(holdings) },
       });
     } catch (err) {
-      return res.status(500).json({ error: err.message || 'Could not save portfolio' });
+      if (err instanceof SyntaxError) return res.status(400).json({ error: 'Invalid JSON.' });
+      return res.status(500).json({ error: 'Could not save portfolio.' });
     }
   }
 
@@ -170,7 +201,7 @@ export default async function handler(req, res) {
       [id, user.id]
     );
     if (!deleted.connected) {
-      return res.status(500).json({ error: deleted.error || 'Delete failed' });
+      return res.status(500).json({ error: 'Delete failed' });
     }
     if (deleted.rows.length === 0) {
       return res.status(404).json({ error: 'Portfolio not found' });

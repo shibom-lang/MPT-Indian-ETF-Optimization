@@ -3,9 +3,9 @@
  * Shared Institutional Hybrid Quant Engine for ETF Optima (Node / Vercel Serverless)
  *
  * Implements the 3-Layer Hybrid Recalibration Model:
- *   1. Structural Anchor (65%): Full multi-year mean & Ledoit-Wolf-style shrunk covariance
+ *   1. Structural Anchor (65%): Full multi-year mean & fixed diagonal covariance shrinkage
  *   2. Adaptive Regime Signal (35%): EWMA decay (126d return half-life, 63d covariance half-life)
- *   3. Exact Capped-Simplex Optimizer (0 <= w_i <= 0.45, sum(w) = 1) + Monte Carlo Cloud
+ *   3. Projected gradient on the capped simplex (0 <= w_i <= 0.45, sum(w) = 1) + Monte Carlo Cloud
  */
 
 export const RISK_FREE_RATE = 0.061081; // RBI 91-Day T-Bill fallback (6.1081% p.a., Dec 2, 2026)
@@ -420,7 +420,9 @@ export async function computeLiveHybridModel() {
 
     let sourceSymbol = u.id;
     let histPoints = primaryRes?.points || [];
-    const livePrice = primaryRes?.livePrice || u.fbPrice;
+    // A proxy can supply history, but cannot price an order for a different ETF.
+    const livePrice = primaryRes?.livePrice;
+    if (!(livePrice > 0)) return {meta:u, excluded:true, obsCount:histPoints.length};
 
     if (histPoints.length < 60 && u.histProxy) {
       try {
@@ -707,7 +709,8 @@ export function computeHybridModel(rawResolved, rfInfo) {
     };
   });
 
-  const fmtWeightMap = w => Object.fromEntries(tickers.map((t, i) => [t, Number((w[i] * 100).toFixed(2))]));
+  // Consumers use these percentages for whole units. Round only in display labels.
+  const fmtWeightMap = w => Object.fromEntries(tickers.map((t, i) => [t, w[i] * 100]));
 
   return {
     generated_at: new Date().toISOString(),

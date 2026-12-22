@@ -4,6 +4,24 @@ import * as rootEngine from '../api/_hybridEngine.js';
 import * as webEngine from '../web/api/_hybridEngine.js';
 
 for (const [name, engine] of [['root API', rootEngine], ['web API', webEngine]]) {
+    test(`${name} keeps allocation precision through the JSON response`, () => {
+        const assets = engine.UNIVERSE.map((meta, i) => {
+            const points = Array.from({length: 90}, (_, day) => ({
+                date: new Date(Date.UTC(2023, 0, day + 1)).toISOString().slice(0, 10),
+                close: 100 + day * (i + 1) / 40 + Math.sin(day + i),
+            }));
+            return engine.evaluateAssetEligibility(meta, points, points.at(-1).close);
+        });
+        const model = engine.computeHybridModel(assets, {rate: 0.05, source: 'Test'});
+        const portfolios = JSON.parse(JSON.stringify(model.portfolios));
+        for (const [strategy, portfolio] of Object.entries(portfolios)) {
+            const weights = Object.values(portfolio.weights);
+            assert.ok(Math.abs(weights.reduce((a, b) => a + b, 0) - 100) < 1e-10, strategy);
+            assert.ok(weights.every(w => w >= 0 && w <= 45));
+        }
+        assert.ok(Object.values(portfolios.equal.weights).every(w => Math.abs(w - 100 / 11) < 1e-12));
+    });
+
     test(`${name} preserves feasible trial weights below the cleanup threshold`, () => {
         const weights = [0.45, 0.45, 0.099995, 0.000005];
         const projected = engine.projectCappedSimplex(weights);

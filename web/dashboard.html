@@ -535,6 +535,7 @@
     <!-- Full Stats Table -->
     <div class="widget" style="margin-bottom:1.5rem;">
         <div class="widget-title">Detailed ETF Statistics &amp; Risk Metrics</div>
+        <p style="font-size:0.85rem; margin-bottom:1rem;">Annualized volatility needs at least two daily returns in the selected period. The 52-week range comes from the ETF quote and shows N/A when unavailable.</p>
         <div style="overflow-x:auto;">
             <table class="stats-table" id="stats-table">
                 <thead>
@@ -606,7 +607,7 @@ const PORTFOLIOS = {
 
 async function syncHybridPortfolios() {
     try {
-        const res = await fetch('/api/compare?model=3');
+        const res = await fetch('/api/compare?model=7');
         if (!res.ok) return;
         const data = await res.json();
         if (!data?.portfolios) return;
@@ -708,7 +709,7 @@ function renderKPICards(data) {
                 </div>
                 <div class="kpi-stat-item">
                     <div class="kpi-stat-label">Ann. Vol</div>
-                    <div class="kpi-stat-val">${d.ann_vol.toFixed(2)}%</div>
+                    <div class="kpi-stat-val">${Number.isFinite(d.ann_vol) ? d.ann_vol.toFixed(2) + '%' : 'N/A'}</div>
                 </div>
                 <div class="kpi-stat-item">
                     <div class="kpi-stat-label">Max DD</div>
@@ -958,10 +959,10 @@ function renderStatsTable(data) {
             <td data-label="Period return" class="num ${d.period_return >= 0 ? 'up' : 'down'}">
                 ${d.period_return >= 0 ? '+' : ''}${d.period_return.toFixed(2)}%
             </td>
-            <td data-label="Ann. volatility" class="num">${d.ann_vol.toFixed(2)}%</td>
+            <td data-label="Ann. volatility" class="num">${Number.isFinite(d.ann_vol) ? d.ann_vol.toFixed(2) + '%' : 'N/A'}</td>
             <td data-label="Max drawdown" class="num" style="color:var(--ft-claret);">${d.max_dd.toFixed(2)}%</td>
-            <td data-label="52W high" class="num">₹${d.high_52w.toFixed(2)}</td>
-            <td data-label="52W low" class="num">₹${d.low_52w.toFixed(2)}</td>
+            <td data-label="52W high" class="num">${Number.isFinite(d.high_52w) ? '₹' + d.high_52w.toFixed(2) : 'N/A'}</td>
+            <td data-label="52W low" class="num">${Number.isFinite(d.low_52w) ? '₹' + d.low_52w.toFixed(2) : 'N/A'}</td>
         </tr>
     `).join('');
 }
@@ -1054,7 +1055,7 @@ function renderDashboardData(data, label) {
 async function fetchHistory() {
     const requestId = ++latestHistoryRequest;
     const period = currentPeriod;
-    const cacheKey = `etf_optima_hist_${period}_v3`;
+    const cacheKey = `etf_optima_hist_${period}_v4`;
     const cached = readCache(cacheKey, 3 * 60 * 1000);
     if (cached) {
         renderDashboardData(cached, 'Cached · Syncing…');

@@ -1,3 +1,4 @@
+import { execute, reportData } from './src/basket.js';
 /* ─────────────────────────────────────────────────────────
    ETF Optima — Main JavaScript Engine (Demat Execution & FT System)
    Handles: live prices, interactive calculator, whole-share
@@ -29,10 +30,8 @@ const PORTFOLIOS = {
         drawdown: -0.2865,
         cvar95: -0.0216,
         solver: 'Hybrid EWMA + Capped Simplex Optimizer',
-        iterations: 'Live 65% 7Y Anchor + 35% 126d EWMA',
-        shrinkage: 'Ledoit-Wolf Shrinkage (15%) + 63d EWMA Cov',
-        stressCovid: '-24.20%',
-        stressFed: '+8.10%',
+        iterations: '65% long-term + 35% 126d EWMA',
+        shrinkage: 'Fixed diagonal shrinkage (15%) + 63d EWMA Cov',
         allocations: [
             { name: 'PharmaBees',   pct: 0.4500, color: '#059669', ticker: 'PHARMABEES.NS' },
             { name: 'Nasdaq100',    pct: 0.3249, color: '#4A3E72', ticker: 'MON100.NS' },
@@ -56,10 +55,8 @@ const PORTFOLIOS = {
         drawdown: -0.0408,
         cvar95: -0.0041,
         solver: 'Hybrid EWMA + Capped Simplex Optimizer',
-        iterations: 'Live 65% 7Y Anchor + 35% 126d EWMA',
-        shrinkage: 'Ledoit-Wolf Shrinkage (15%) + 63d EWMA Cov',
-        stressCovid: '-4.80%',
-        stressFed: '+5.20%',
+        iterations: '65% long-term + 35% 126d EWMA',
+        shrinkage: 'Fixed diagonal shrinkage (15%) + 63d EWMA Cov',
         allocations: [
             { name: 'LiquidBees',   pct: 0.4500, color: '#5B6B82', ticker: 'LIQUIDBEES.NS' },
             { name: 'GSec10Yr',     pct: 0.3694, color: '#B83280', ticker: 'GSEC10IETF.NS' },
@@ -85,8 +82,6 @@ const PORTFOLIOS = {
         solver: 'Naive 1/N Benchmark Allocation',
         iterations: 'Exact 9.09% 11-Asset Partition',
         shrinkage: 'Hybrid 7-Year Covariance',
-        stressCovid: '-18.60%',
-        stressFed: '+2.40%',
         allocations: [
             { name: 'NiftyBees',    pct: 0.091, color: '#0C2340', ticker: 'NIFTYBEES.NS' },
             { name: 'JuniorBees',   pct: 0.091, color: '#990F3D', ticker: 'JUNIORBEES.NS' },
@@ -148,7 +143,7 @@ function formatIndianWords(num) {
         const lText = lakhs === 1 ? 'One Lakh' : `${lakhs.toLocaleString('en-IN', {maximumFractionDigits:2})} Lakh`;
         return `₹ ${num.toLocaleString('en-IN')} · ${lText} Rupees`;
     }
-    if (num >= 1000) return `₹ ${num.toLocaleString('en-IN')} · ${(num/1000).toFixed(0)} Thousand Rupees`;
+
     return `₹ ${num.toLocaleString('en-IN')} Rupees`;
 }
 
@@ -156,7 +151,7 @@ function formatIndianWords(num) {
 function updateSliderFill(val) {
     const slider = document.getElementById('invest-slider');
     if (!slider) return;
-    const min = parseFloat(slider.min) || 10000;
+    const min = parseFloat(slider.min) || 5000;
     const max = parseFloat(slider.max) || 1000000;
     const clamped = Math.min(Math.max(val, min), max);
     const pct = ((clamped - min) / (max - min)) * 100;
@@ -172,6 +167,25 @@ function syncQuickButtons(val) {
     });
 }
 
+let savedTargets = null;
+let marketModel = null;
+let cachedMarket = false;
+function calculatorModel(key) {
+    return savedTargets?.key === key ? savedTargets : PORTFOLIOS[key];
+}
+function resetTargets() {
+    savedTargets = null;
+    const status = document.getElementById('save-portfolio-status');
+    delete status.dataset.sticky;
+    status.textContent = 'Using current model targets.';
+    mountedTabs.clear();
+    renderCalculator();
+}
+function validCapital() {
+    const input = document.getElementById('invest-amount');
+    return input.value !== '' && input.validity.valid;
+}
+
 function setAmount(val) {
     const input = document.getElementById('invest-amount');
     const slider = document.getElementById('invest-slider');
@@ -184,6 +198,7 @@ function setAmount(val) {
 }
 
 function switchTab(tab) {
+    if (savedTargets && savedTargets.key !== tab) resetTargets();
     currentTab = tab;
     document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
     const activeBtn = document.getElementById(`tab-${tab}`);
@@ -214,7 +229,19 @@ const mountedTabs = new Set();
 
 function renderCalculator(keys = [currentTab]) {
     const input = document.getElementById('invest-amount');
-    const amount = parseFloat(input ? input.value : 0) || 100000;
+    const valid = validCapital();
+    const coverage = marketModel ? (cachedMarket || marketModel.stale_fallback ? 'Cached model' : 'Model') + ' through ' + marketModel.meta.end : 'Reference estimates only';
+    document.getElementById('calc-coverage').textContent = coverage;
+    document.getElementById('amount-error').textContent = valid ? '' : 'Enter whole rupees from ₹5,000 to ₹10,00,000.';
+    document.getElementById('saved-targets').hidden = !savedTargets;
+    document.getElementById('save-portfolio-btn').disabled = !valid;
+    document.getElementById('report-selection').textContent = valid
+        ? (savedTargets ? 'Saved targets · ' : '') + PORTFOLIOS[currentTab].title + ' · ' + fmtCurrencyExact(Number(input.value))
+        : 'Check the amount in the calculator.';
+    document.querySelectorAll('.alloc-panel').forEach(el => el.style.display = valid ? '' : 'none');
+    if (!valid) return;
+    const amount = Number(input.value);
+    if (!keys.includes(currentTab)) keys = [...keys, currentTab];
     currentAmount = amount;
 
     const wordsEl = document.getElementById('amount-in-words');
@@ -236,9 +263,13 @@ function renderCalculator(keys = [currentTab]) {
 }
 
 function renderKpiCards(key) {
-    const p = PORTFOLIOS[key];
+    const p = calculatorModel(key);
     const container = document.getElementById(`kpi-container-${key}`);
     if (!container) return;
+    if (p === savedTargets) {
+        container.textContent = 'Saved allocation. Current model risk metrics may differ.';
+        return;
+    }
 
     container.innerHTML = `
         <div class="kpi-grid">
@@ -267,7 +298,7 @@ function renderKpiCards(key) {
 }
 
 function renderStackBar(key) {
-    const p = PORTFOLIOS[key];
+    const p = calculatorModel(key);
     const container = document.getElementById(`stack-bar-${key}`);
     if (!container) return;
 
@@ -298,7 +329,7 @@ function renderStackBar(key) {
 }
 
 function mountExecutionSchedule(key) {
-    const p = PORTFOLIOS[key];
+    const p = calculatorModel(key);
     const container = document.getElementById(`execution-schedule-${key}`);
     if (!container) return;
 
@@ -435,7 +466,7 @@ function mountExecutionSchedule(key) {
             </div>
 
             <!-- Collapsible Hybrid Quant Solver Telemetry Drawer -->
-            <div class="quant-drawer">
+            <div class="quant-drawer" ${p === savedTargets ? "hidden" : ""}>
                 <div class="quant-drawer-head" onclick="toggleQuantDrawer('${key}')">
                     <span>Quantitative Solver Telemetry &amp; Tail Risk (Hybrid)</span>
                     <span id="quant-drawer-toggle-${key}" style="color: var(--ft-navy); font-family: 'JetBrains Mono', monospace;">▼ EXPAND QUANT TELEMETRY</span>
@@ -448,7 +479,7 @@ function mountExecutionSchedule(key) {
                                 <div class="quant-tele-val">${p.solver}</div>
                             </div>
                             <div class="quant-tele-box">
-                                <div class="quant-tele-label">Convergence Status</div>
+                                <div class="quant-tele-label">Model inputs</div>
                                 <div class="quant-tele-val text-green">${p.iterations}</div>
                             </div>
                             <div class="quant-tele-box">
@@ -459,14 +490,6 @@ function mountExecutionSchedule(key) {
                                 <div class="quant-tele-label">Conditional VaR (95% Daily)</div>
                                 <div class="quant-tele-val text-red">${(p.cvar95 * 100).toFixed(2)}% (Expected Shortfall)</div>
                             </div>
-                            <div class="quant-tele-box">
-                                <div class="quant-tele-label">Stress Scenario: COVID-19 Shock</div>
-                                <div class="quant-tele-val text-red">${p.stressCovid}</div>
-                            </div>
-                            <div class="quant-tele-box">
-                                <div class="quant-tele-label">Stress Scenario: 2022 Rate Hikes</div>
-                                <div class="quant-tele-val text-green">${p.stressFed}</div>
-                            </div>
                         </div>
                     </div>
                 </div>
@@ -476,10 +499,11 @@ function mountExecutionSchedule(key) {
 }
 
 function patchExecutionSchedule(key, capital) {
-    const p = PORTFOLIOS[key];
+    const p = calculatorModel(key);
     const container = document.getElementById(`execution-schedule-${key}`);
+    const basket = execute(capital, p.allocations, ETF_PRICES, annualReturnsByAsset, p.returnRate);
+    const {totalInvested, cashRemainder} = basket;
     const executedByShort = {};
-    let totalInvested = 0;
     let minSingleCost = Infinity;
     let minSingleName = '';
     let minBasketCost = 0;
@@ -489,12 +513,8 @@ function patchExecutionSchedule(key, capital) {
 
     nonZero.forEach((asset, idx) => {
         const targetRupees = capital * asset.pct;
-        const cleanTicker = (asset.ticker || '').toUpperCase().replace('.NS', '');
-        const ltp = ETF_PRICES[asset.name] || ETF_PRICES[cleanTicker] || ETF_PRICES[asset.ticker] || 100.0;
-        const units = Math.floor(targetRupees / ltp);
-        const actualValue = units * ltp;
+        const {price: ltp, units, value: actualValue} = basket.rows[idx];
         const diff = actualValue - targetRupees;
-        totalInvested += actualValue;
         executedByShort[asset.name] = actualValue;
 
         const requiredForOne = ltp / asset.pct;
@@ -537,7 +557,7 @@ function patchExecutionSchedule(key, capital) {
         }
     });
 
-    const cashRemainder = Math.max(0, capital - totalInvested);
+
     const trackingDrift = capital > 0 ? Math.abs((totalInvested - capital) / capital * 100).toFixed(2) : '0.00';
     const efficiency = capital > 0 ? ((totalInvested / capital) * 100).toFixed(2) : '0.00';
 
@@ -571,11 +591,11 @@ function patchExecutionSchedule(key, capital) {
         }
     }
 
-    return { totalInvested, cashRemainder, executedByShort, minSingleCost, minBasketCost };
+    return { ...basket, executedByShort, minSingleCost, minBasketCost };
 }
 
 function mountBars(key) {
-    const p = PORTFOLIOS[key];
+    const p = calculatorModel(key);
     const container = document.getElementById(`bars-${key}`);
     if (!container) return;
 
@@ -601,7 +621,7 @@ function mountBars(key) {
 }
 
 function patchBars(key, amount, execSummary) {
-    const p = PORTFOLIOS[key];
+    const p = calculatorModel(key);
     const container = document.getElementById(`bars-${key}`);
     if (!container) return;
 
@@ -644,18 +664,13 @@ function mountProjections(key) {
 }
 
 function patchProjections(key, amount, execSummary) {
-    const p = PORTFOLIOS[key];
     const container = document.getElementById(`proj-${key}`);
     if (!container) return;
 
     const totalInvested = execSummary ? execSummary.totalInvested : amount;
     const cashRemainder = execSummary ? execSummary.cashRemainder : 0;
 
-    const holdings = Object.entries(execSummary?.executedByShort || {}).filter(([, value]) => value > 0);
-    const hasHoldingRates = holdings.length > 0 && holdings.every(([asset]) => Number.isFinite(annualReturnsByAsset[asset]));
-    const annualRate = hasHoldingRates
-        ? holdings.reduce((sum, [asset, value]) => sum + value * annualReturnsByAsset[asset], 0) / totalInvested
-        : p.returnRate;
+    const {annualRate, hasHoldingRates} = execSummary;
     const noteEl = document.getElementById(`proj-note-${key}`);
     if (noteEl) {
         if (totalInvested === 0) {
@@ -706,7 +721,7 @@ function applyPriceCards(prices, grid) {
     };
 
     prices.forEach((item, idx) => {
-        if (item.price) {
+        if (item.price && !marketModel && !item.fallback) {
             const num = Number(item.price);
             const cleanTicker = (item.ticker || '').toUpperCase().replace('.NS', '');
             const mappedKey = TICKER_TO_KEY[cleanTicker];
@@ -726,7 +741,7 @@ function applyPriceCards(prices, grid) {
         card.style.setProperty('--enter-delay', `${Math.min(idx, 6) * 35}ms`);
         card.innerHTML = `
             <h3>${item.name}</h3>
-            <span class="ticker">${item.ticker}</span>
+            <span class="ticker">${item.ticker}${item.fallback ? ' · Reference' : ''}</span>
             <div class="price-value">₹${Number(item.price).toFixed(2)}</div>
             <div class="price-change ${cls}">
                 ${icon} ${sign}${Number(item.change).toFixed(2)} (${sign}${Number(item.pct_change).toFixed(2)}%)
@@ -741,7 +756,7 @@ async function loadLivePrices() {
     const grid = document.getElementById('price-grid');
     if (!grid) return;
 
-    const cached = readCache('etf_optima_prices_v1', 5 * 60 * 1000);
+    const cached = readCache('etf_optima_prices_v2', 5 * 60 * 1000);
     if (cached) applyPriceCards(cached, grid);
 
     try {
@@ -755,7 +770,7 @@ async function loadLivePrices() {
         const prices = await response.json();
 
         if (!Array.isArray(prices) || prices.length === 0) throw new Error('Empty data');
-        writeCache('etf_optima_prices_v1', prices);
+        writeCache('etf_optima_prices_v2', prices);
         applyPriceCards(prices, grid);
 
     } catch (err) {
@@ -775,30 +790,46 @@ async function loadLivePrices() {
 }
 
 // ─── GENERATE REPORT BUTTON ──────────────────────────────
-function showGenerating(e) {
-    const btn = document.getElementById('generate-btn');
+async function downloadReport(event, format) {
+    event.preventDefault();
     const msg = document.getElementById('generating-msg');
-    if (!btn || !msg) return;
-
-    const originalHtml = btn.innerHTML;
-    btn.textContent = 'Retrieving Vector PDF…';
-    btn.style.opacity = '0.75';
-    btn.style.pointerEvents = 'none';
-    msg.style.display = 'flex';
-
-    setTimeout(() => {
-        btn.innerHTML = originalHtml;
-        btn.style.opacity = '1';
-        btn.style.pointerEvents = 'auto';
-        msg.style.display = 'none';
-    }, 3500);
+    msg.style.display = 'block';
+    const status = msg.querySelector('span');
+    if (!validCapital()) { status.textContent = 'Check the calculator amount before downloading.'; return; }
+    if (!marketModel) { status.textContent = 'Market estimates are unavailable. Wait for the model to load or refresh.'; return; }
+    const button = event.currentTarget;
+    if (button.dataset.busy) return;
+    button.dataset.busy = '1';
+    status.textContent = 'Preparing your ' + format.toUpperCase() + '…';
+    try {
+        const d = reportData(marketModel, currentTab, currentAmount, savedTargets?.allocations, ETF_PRICES, cachedMarket);
+        const pdf = format === 'pdf';
+        const bytes = pdf ? await (await import('./src/report.js')).portfolioPDF(d)
+            : await (await import('./src/workbook.js')).workbook(d);
+        const type = pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([bytes], {type}));
+        link.download = 'ETF-Optima-' + d.strategy + '-' + d.amount + '-' + d.model.meta.end + '.' + format;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        status.textContent = 'Prepared ' + link.download;
+    } catch (error) {
+        console.error('Export failed',error);
+        status.textContent = 'Could not generate this report. Refresh the market data and try again.';
+    } finally {
+        delete button.dataset.busy;
+    }
 }
+window.showGenerating = event => downloadReport(event, 'pdf');
+window.downloadExcel = event => downloadReport(event, 'xlsx');
 
 // ─── ORDER BASKET CLIPBOARD COPY ──────────────────────────
 function copyOrderBasket(key) {
-    const p = PORTFOLIOS[key];
-    const nonZero = p.allocations.filter(a => a.pct > 0);
-    let totalInvested = 0;
+    const p = calculatorModel(key);
+    if (!validCapital()) return;
+    const {rows, totalInvested, cashRemainder} = execute(currentAmount, p.allocations, ETF_PRICES, annualReturnsByAsset, p.returnRate);
 
     const lines = [
         `ETF OPTIMA DEMAT ORDER BASKET · ${p.title.toUpperCase()}`,
@@ -807,17 +838,13 @@ function copyOrderBasket(key) {
         `────────────────────────────────────────`
     ];
 
-    nonZero.forEach((asset, idx) => {
-        const targetRupees = currentAmount * asset.pct;
-        const cleanTicker = (asset.ticker || '').toUpperCase().replace('.NS', '');
-        const ltp = ETF_PRICES[asset.name] || ETF_PRICES[cleanTicker] || ETF_PRICES[asset.ticker] || 100.0;
-        const units = Math.floor(targetRupees / ltp);
-        const actualValue = units * ltp;
-        totalInvested += actualValue;
+    rows.filter(a => a.units > 0).forEach((asset, idx) => {
+        const {price: ltp, units, value: actualValue} = asset;
+        const cleanTicker = asset.ticker.replace('.NS','');
         lines.push(`${idx + 1}. BUY ${cleanTicker} (${asset.name}): ${units.toLocaleString('en-IN')} shares @ ₹${ltp.toFixed(2)} = ₹${actualValue.toLocaleString('en-IN')}`);
     });
 
-    const cashRemainder = currentAmount - totalInvested;
+
     lines.push(`────────────────────────────────────────`);
     lines.push(`Capital Invested: ₹${totalInvested.toLocaleString('en-IN')} (${((totalInvested / currentAmount) * 100).toFixed(2)}%)`);
     lines.push(`Uninvested Cash Left: ₹${cashRemainder.toFixed(2)}`);
@@ -848,7 +875,7 @@ function syncSiteMetrics(data, fromCache = false) {
         const el = document.getElementById(id);
         if (el) el.innerHTML = html;
     };
-    const alpha = ((sh.returnRate * 100) - liveRfPct).toFixed(2);
+    const excess = ((sh.returnRate * 100) - liveRfPct).toFixed(2);
     const { end, rf, rf_source } = data?.meta || {};
     const hasLiveRate = !fromCache && !data?.stale_fallback && Number.isFinite(rf)
         && /^RBI (?:RSS )?Live\b/i.test(rf_source || '');
@@ -857,7 +884,7 @@ function syncSiteMetrics(data, fromCache = false) {
     if (dateField) dateField.textContent = end || '—';
     if (rateField) rateField.textContent = hasLiveRate ? `${rf.toFixed(2)}% per year` : '—';
     setHtml('sharpe-rf-note', `${liveRfPct.toFixed(2)}% p.a. RBI 91D T-Bill`);
-    setHtml('hero-ret-val', `${(sh.returnRate * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-green);">+${alpha}% α</span>`);
+    setHtml('hero-ret-val', `${(sh.returnRate * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-green);">${excess}% excess</span>`);
     setHtml('hero-vol-val', `${(sh.vol * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-navy-soft);">σ</span>`);
     setHtml('hero-sharpe-val', `${sh.sharpe.toFixed(4)} <span style="font-size:10px;color:var(--ft-gold);">★ Opt</span>`);
     setHtml('hero-cvar-val', `${(sh.cvar95 * 100).toFixed(2)}% <span style="font-size:10px;color:var(--ft-claret);">Tail Risk</span>`);
@@ -879,7 +906,7 @@ function syncSiteMetrics(data, fromCache = false) {
         const renderCard = (p, badgeText, badgeCls, featured) => {
             const topRows = p.allocations.filter(a => a.pct > 0);
             const weightRows = p === eq
-                ? `<div class="alloc-row"><div class="alloc-info"><span class="dot dot-blue"></span>11 NSE Assets Balanced</div><div class="alloc-right"><span style="font-family:'JetBrains Mono';font-weight:700;">9.09% Each</span></div></div>`
+                ? `<div class="alloc-row"><div class="alloc-info"><span class="dot dot-blue"></span>${topRows.length} NSE ETFs</div><div class="alloc-right"><span style="font-family:'JetBrains Mono';font-weight:700;">${(100/topRows.length).toFixed(2)}% Each</span></div></div>`
                 : topRows.map(a => `
                     <div class="alloc-row">
                         <div class="alloc-info"><span class="dot" style="background:${a.color}"></span>${a.name}</div>
@@ -925,6 +952,14 @@ let annualReturnsByAsset = {};
 
 function applyHybridModelPayload(data, fromCache = false) {
     if (!data?.portfolios) return;
+    if (savedTargets?.allocations.some(a=>a.pct>0 && !(data.livePrices?.[a.name]>0))) {
+        document.getElementById('save-portfolio-status').textContent = 'Some saved ETFs have no updated quote. Keeping the previous snapshot.';
+        cachedMarket = true;
+        renderCalculator();
+        return;
+    }
+    marketModel = data;
+    cachedMarket = fromCache;
     if (data.meta && typeof data.meta.rf === 'number') {
         liveRfPct = data.meta.rf;
     }
@@ -951,7 +986,7 @@ function applyHybridModelPayload(data, fromCache = false) {
         if (src.weights) {
             const rebuilt = Object.entries(ASSET_META).map(([short, meta]) => ({
                 name: short,
-                pct: Number(((src.weights[short] || 0) / 100).toFixed(4)),
+                pct: (src.weights[short] || 0) / 100,
                 color: meta.color,
                 ticker: meta.ticker,
             })).sort((a, b) => b.pct - a.pct);
@@ -965,15 +1000,15 @@ function applyHybridModelPayload(data, fromCache = false) {
 }
 
 async function loadHybridModel() {
-    const cached = readCache('etf_optima_hybrid_v6', 30 * 60 * 1000);
+    const cached = readCache('etf_optima_hybrid_v7', 30 * 60 * 1000);
     if (cached) applyHybridModelPayload(cached, true);
 
     try {
-        const resp = await fetch('/api/compare?model=6');
+        const resp = await fetch('/api/compare?model=7');
         if (!resp.ok) return;
         const data = await resp.json();
         if (!data?.portfolios) return;
-        writeCache('etf_optima_hybrid_v6', data);
+        writeCache('etf_optima_hybrid_v7', data);
         applyHybridModelPayload(data);
     } catch (_) {}
 }
@@ -1004,16 +1039,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const input = document.getElementById('invest-amount');
     const slider = document.getElementById('invest-slider');
 
+    document.getElementById('reset-targets').onclick = resetTargets;
     if (input) {
         input.addEventListener('input', () => {
             const val = parseFloat(input.value);
-            if (!isNaN(val) && val > 0) {
+            if (validCapital()) {
                 currentAmount = val;
-                if (slider) slider.value = Math.min(Math.max(val, 10000), 1000000);
+                if (slider) slider.value = Math.min(Math.max(val, 5000), 1000000);
                 updateSliderFill(val);
                 syncQuickButtons(val);
-                renderCalculator();
             }
+            renderCalculator();
         });
     }
 
@@ -1037,7 +1073,7 @@ document.addEventListener('DOMContentLoaded', () => {
 window.setAmount         = setAmount;
 window.switchTab         = switchTab;
 window.toggleQuantDrawer = toggleQuantDrawer;
-window.showGenerating    = showGenerating;
+
 window.loadLivePrices    = loadLivePrices;
 window.copyOrderBasket   = copyOrderBasket;
 
@@ -1281,14 +1317,28 @@ async function handleEmailAuth() {
 window.handleEmailAuth = handleEmailAuth;
 
 async function handleSignOut() {
+    const status = document.getElementById('save-portfolio-status');
     try {
-        await fetch('/api/auth?action=sign-out', {
+        const response = await fetch('/api/auth?action=sign-out', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({}),
         });
-    } catch (_) {}
+        if (!response.ok) throw Error();
+        const check = await fetch('/api/auth?action=get-session', {credentials:'include', cache:'no-store'});
+        if (!check.ok) throw Error();
+        const session = await check.json();
+        if (session !== null && (session?.user !== null || session?.error)) throw Error();
+    } catch {
+        status.textContent = 'Sign-out could not be confirmed. Try again.';
+        document.getElementById('nav-signout-btn').textContent = 'Retry sign out';
+        return;
+    }
+    ++accountRequest;
+    pendingSaveAfterAuth = false;
+    resetTargets();
+    document.getElementById('nav-signout-btn').textContent = 'Sign Out';
     currentUser = null;
     savedPortfolios = [];
     renderAccountUI();
@@ -1296,6 +1346,11 @@ async function handleSignOut() {
 window.handleSignOut = handleSignOut;
 
 async function saveCurrentPortfolio() {
+    if (!validCapital()) return;
+    if (!marketModel) {
+        document.getElementById('save-portfolio-status').textContent = 'Wait for market estimates before saving.';
+        return;
+    }
     if (!currentUser) {
         pendingSaveAfterAuth = true;
         openAuthModal('Sign in with Google or Email to save this portfolio.');
@@ -1303,7 +1358,7 @@ async function saveCurrentPortfolio() {
     }
 
     const strategy = getActiveStrategy();
-    const model = PORTFOLIOS[strategy];
+    const model = calculatorModel(strategy);
     const nameInput = document.getElementById('save-portfolio-name');
     const saveStatus = document.getElementById('save-portfolio-status');
     const saveBtn = document.getElementById('save-portfolio-btn');
@@ -1323,7 +1378,7 @@ async function saveCurrentPortfolio() {
                 strategy,
                 investment_amount: currentAmount,
                 holdings: model.allocations.map((a) => ({ ticker: a.ticker, weight: a.pct })),
-                metrics: {
+                metrics: savedTargets ? savedTargets.savedMetrics : {
                     expected_return: model.returnRate,
                     annual_volatility: model.vol,
                     sharpe_ratio: model.sharpe,
@@ -1334,7 +1389,7 @@ async function saveCurrentPortfolio() {
         if (!res.ok) throw new Error(data?.error || 'Could not save portfolio');
 
         if (nameInput) nameInput.value = '';
-        await refreshAccountState();
+        if (!await refreshAccountState()) throw Error('Saved, but could not reload the portfolio list. Refresh to check.');
         if (saveStatus) {
             saveStatus.dataset.sticky = '1';
             saveStatus.textContent = `Saved "${data.portfolio.name}" to your Neon account.`;
@@ -1348,50 +1403,50 @@ async function saveCurrentPortfolio() {
 window.saveCurrentPortfolio = saveCurrentPortfolio;
 
 function loadSavedPortfolio(portfolio) {
-    const amt = Number(portfolio.investment_amount);
-    if (Number.isFinite(amt) && amt >= 10000) {
-        setAmount(amt);
+    const status = document.getElementById('save-portfolio-status');
+    const key = portfolio.strategy;
+    const amount = Number(portfolio.investment_amount);
+    const targets = new Map((portfolio.holdings || []).map(h => [h.ticker, Number(h.weight)]));
+    const allocations = Object.entries(ASSET_META).map(([name, meta]) => ({
+        ...meta, name, pct: targets.get(meta.ticker) ?? 0
+    })).sort((a,b) => b.pct-a.pct);
+    const total = allocations.reduce((sum,a)=>sum+a.pct,0);
+    if (!Object.hasOwn(PORTFOLIOS,key) || !Number.isInteger(amount) || amount < 5000 || amount > 1000000 ||
+        !Number.isFinite(total) || Math.abs(total-1) > 0.0006 ||
+        allocations.some(a=>a.pct<0 || (a.pct>0 && !(marketModel?.livePrices?.[a.name]>0)))) {
+        status.textContent = 'Cannot restore this portfolio. Check saved weights, capital and available quotes.';
+        return;
     }
-    if (portfolio.strategy && PORTFOLIOS[portfolio.strategy]) {
-        switchTab(portfolio.strategy);
+    // Legacy snapshots rounded each holding to four decimals. Keep capped positions fixed.
+    if (Math.abs(total-1)>1e-10) {
+        const adjustable = allocations.find(a=>a.pct>0 && a.pct+1-total>0 && a.pct+1-total<=0.45);
+        if (!adjustable) { status.textContent = 'Saved weights cannot be reconciled.'; return; }
+        adjustable.pct += 1-total;
     }
-    const saveStatus = document.getElementById('save-portfolio-status');
-    if (saveStatus) {
-        saveStatus.dataset.sticky = '1';
-        saveStatus.textContent = `Loaded "${portfolio.name}".`;
-    }
+    const metrics = ['expected_return','annual_volatility','sharpe_ratio'];
+    const savedMetrics = metrics.every(k=>portfolio[k]!=null && Number.isFinite(Number(portfolio[k])))
+        ? Object.fromEntries(metrics.map(k=>[k,Number(portfolio[k])])) : undefined;
+    savedTargets = {...PORTFOLIOS[key], key, allocations, savedMetrics};
+    mountedTabs.clear();
+    switchTab(key);
+    setAmount(amount);
+    status.dataset.sticky = '1';
+    status.textContent = 'Loaded "' + portfolio.name + '" with saved weights and current quotes.';
 }
 
 async function deleteSavedPortfolio(id) {
+    const status = document.getElementById('save-portfolio-status');
     try {
-        const res = await fetch(`/api/portfolios?id=${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-            credentials: 'include',
+        const res = await fetch('/api/portfolios?id=' + encodeURIComponent(id), {
+            method: 'DELETE', credentials: 'include',
         });
-        if (res.ok) {
-            await refreshAccountState();
+        if (!res.ok) throw Error();
+        if (!await refreshAccountState()) {
+            status.textContent = 'Deleted. Refresh to reload your list.';
+            return;
         }
-    } catch (_) {}
-}
-
-function downloadExcel(e) {
-    if (e) e.preventDefault();
-    const amount = document.getElementById('invest-amount') ? document.getElementById('invest-amount').value || 100000 : 100000;
-    const strategy = getActiveStrategy();
-    
-    const btn = document.getElementById('excel-btn');
-    if (btn) {
-        const originalText = btn.innerHTML;
-        btn.innerHTML = '<div class="spinner" style="width:16px;height:16px;border-width:2px;display:inline-block;vertical-align:middle;margin-right:8px;"></div> Generating Excel…';
-        btn.style.pointerEvents = 'none';
-        
-        setTimeout(() => {
-            window.location.href = `/api/excel?amount=${amount}&strategy=${strategy}`;
-            setTimeout(() => {
-                btn.innerHTML = originalText;
-                btn.style.pointerEvents = 'auto';
-            }, 5000);
-        }, 400);
+        status.textContent = 'Portfolio deleted.';
+    } catch {
+        status.textContent = 'Could not delete this portfolio. Try again.';
     }
 }
-window.downloadExcel = downloadExcel;

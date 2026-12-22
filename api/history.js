@@ -25,14 +25,19 @@ export default async function handler(req, res) {
     const { points, livePrice } = parseYahooChartResult(resObj);
     const cleanDates = points.map(p => p.date);
     const cleanPrices = points.map(p => p.close);
+    // Use the provider's rolling range, independent of the chart period.
+    const high = resObj?.meta?.fiftyTwoWeekHigh;
+    const low = resObj?.meta?.fiftyTwoWeekLow;
+    const validRange = Number.isFinite(high) && Number.isFinite(low) && low > 0 && high >= low;
+    const extremes = { high_52w: validRange ? high : null, low_52w: validRange ? low : null };
     if (range === '1d') {
-      return { cleanDates: cleanDates.slice(-2), cleanPrices: cleanPrices.slice(-2), livePrice };
+      return { cleanDates: cleanDates.slice(-2), cleanPrices: cleanPrices.slice(-2), livePrice, extremes };
     }
-    return { cleanDates, cleanPrices, livePrice };
+    return { cleanDates, cleanPrices, livePrice, extremes };
   }
 
   const result = {};
-  await Promise.all(
+  const histories = await Promise.all(
     UNIVERSE.map(async (u) => {
       try {
         let fetched = await fetchRange(u.id);
@@ -40,81 +45,91 @@ export default async function handler(req, res) {
           try {
             const proxyFetched = await fetchRange(u.histProxy);
             if (proxyFetched.cleanPrices.length > fetched.cleanPrices.length) {
-              fetched = proxyFetched;
+              // Never label a proxy's trading range as the ETF's own.
+              fetched = { ...proxyFetched, extremes: fetched.extremes };
             }
           } catch (_) {}
         }
-        const { cleanDates, cleanPrices } = fetched;
-        if (cleanPrices.length < 2) throw new Error('sparse');
-
-        const base = cleanPrices[0];
-        const dailyRetRaw = [];
-        for (let i = 1; i < cleanPrices.length; i++) {
-          dailyRetRaw.push((cleanPrices[i] - cleanPrices[i - 1]) / cleanPrices[i - 1]);
-        }
-        // Sparkline only renders last 30 bars, saving ~75% JSON bytes on 5Y queries
-        const daily_returns = dailyRetRaw.slice(-30).map(r => Number((r * 100).toFixed(4)));
-
-        // Compute true sample annualized volatility from all period daily returns
-        const meanR = dailyRetRaw.reduce((a, b) => a + b, 0) / dailyRetRaw.length;
-        const varR = dailyRetRaw.reduce((a, b) => a + (b - meanR) ** 2, 0) / Math.max(1, dailyRetRaw.length - 1);
-        const annVol = Math.sqrt(varR) * Math.sqrt(TRADING_DAYS) * 100;
-
-        const current = fetched.livePrice && fetched.livePrice > 0 ? Number(fetched.livePrice) : cleanPrices[cleanPrices.length - 1];
-        const prev = cleanPrices[cleanPrices.length - 2];
-        const chg = current - prev;
-        const pct_chg = (chg / prev) * 100;
-        const total_ret = ((cleanPrices[cleanPrices.length - 1] / base) - 1) * 100;
-
-        let peak = cleanPrices[0];
-        let maxDd = 0;
-        for (const p of cleanPrices) {
-          if (p > peak) peak = p;
-          const dd = ((p - peak) / peak) * 100;
-          if (dd < maxDd) maxDd = dd;
-        }
-        const high52w = Math.max(...cleanPrices);
-        const low52w = Math.min(...cleanPrices);
-
-        // Downsample long chart series (2y/5y) to <= 320 points to keep Vercel Hobby transfers slim
-        const stride = req.query?.daily === '1' ? 1 : Math.max(1, Math.floor(cleanDates.length / 320));
-        const sampledDates = [];
-        const sampledPrices = [];
-        const sampledNorm = [];
-        for (let i = 0; i < cleanDates.length; i += stride) {
-          sampledDates.push(cleanDates[i]);
-          sampledPrices.push(cleanPrices[i]);
-          sampledNorm.push(Number(((cleanPrices[i] / base) * 100).toFixed(4)));
-        }
-        if (sampledDates[sampledDates.length - 1] !== cleanDates[cleanDates.length - 1]) {
-          const last = cleanDates.length - 1;
-          sampledDates.push(cleanDates[last]);
-          sampledPrices.push(cleanPrices[last]);
-          sampledNorm.push(Number(((cleanPrices[last] / base) * 100).toFixed(4)));
-        }
-
-        result[u.id] = {
-          name: u.name,
-          color: u.color,
-          ticker_short: u.ticker,
-          dates: sampledDates,
-          prices: sampledPrices,
-          normalised: sampledNorm,
-          daily_returns,
-          current: Number(current.toFixed(2)),
-          change: Number(chg.toFixed(2)),
-          pct_change: Number(pct_chg.toFixed(2)),
-          period_return: Number(total_ret.toFixed(2)),
-          ann_vol: Number(annVol.toFixed(2)),
-          max_dd: Number(maxDd.toFixed(2)),
-          high_52w: high52w,
-          low_52w: low52w,
-        };
+        if (fetched.cleanPrices.length >= 2) return { u, fetched };
       } catch (_) {
-        // Omit missing history so a fallback quote cannot become a period return.
+        // An unavailable history cannot be substituted by a single quote.
       }
+      return null;
     })
   );
+
+  // Union of observed sessions, so a weekend does not count as a gap,
+  // but a missing quote on a date traded by another ETF does.
+  const available = histories.filter(Boolean);
+  const dates = [...new Set(available.flatMap(h => h.fetched.cleanDates))].sort();
+  const session = new Map(dates.map((date, i) => [date, i]));
+  for (const { u, fetched } of available) {
+    const { cleanDates, cleanPrices } = fetched;
+    const base = cleanPrices[0];
+    const dailyRetRaw = [];
+    for (let i = 1; i < cleanPrices.length; i++) {
+      if (session.get(cleanDates[i]) !== session.get(cleanDates[i-1]) + 1) continue;
+      dailyRetRaw.push((cleanPrices[i] - cleanPrices[i - 1]) / cleanPrices[i - 1]);
+    }
+    // Sparkline only renders last 30 bars, saving ~75% JSON bytes on 5Y queries
+    const daily_returns = dailyRetRaw.slice(-30).map(r => Number((r * 100).toFixed(4)));
+
+    // Compute true sample annualized volatility from all period daily returns
+    let annVol = null;
+    if (dailyRetRaw.length >= 2) {
+      const meanR = dailyRetRaw.reduce((a, b) => a + b, 0) / dailyRetRaw.length;
+      const varR = dailyRetRaw.reduce((a, b) => a + (b - meanR) ** 2, 0) / (dailyRetRaw.length - 1);
+      annVol = Number((Math.sqrt(varR * TRADING_DAYS) * 100).toFixed(2));
+    }
+
+    const current = fetched.livePrice && fetched.livePrice > 0 ? Number(fetched.livePrice) : cleanPrices[cleanPrices.length - 1];
+    const prev = cleanPrices[cleanPrices.length - 2];
+    const chg = current - prev;
+    const pct_chg = (chg / prev) * 100;
+    const total_ret = ((cleanPrices[cleanPrices.length - 1] / base) - 1) * 100;
+
+    let peak = cleanPrices[0];
+    let maxDd = 0;
+    for (const p of cleanPrices) {
+      if (p > peak) peak = p;
+      const dd = ((p - peak) / peak) * 100;
+      if (dd < maxDd) maxDd = dd;
+    }
+
+    // Downsample long chart series (2y/5y) to <= 320 points to keep Vercel Hobby transfers slim
+    const stride = req.query?.daily === '1' ? 1 : Math.max(1, Math.floor(cleanDates.length / 320));
+    const sampledDates = [];
+    const sampledPrices = [];
+    const sampledNorm = [];
+    for (let i = 0; i < cleanDates.length; i += stride) {
+      sampledDates.push(cleanDates[i]);
+      sampledPrices.push(cleanPrices[i]);
+      sampledNorm.push(Number(((cleanPrices[i] / base) * 100).toFixed(4)));
+    }
+    if (sampledDates[sampledDates.length - 1] !== cleanDates[cleanDates.length - 1]) {
+      const last = cleanDates.length - 1;
+      sampledDates.push(cleanDates[last]);
+      sampledPrices.push(cleanPrices[last]);
+      sampledNorm.push(Number(((cleanPrices[last] / base) * 100).toFixed(4)));
+    }
+
+    result[u.id] = {
+      name: u.name,
+      color: u.color,
+      ticker_short: u.ticker,
+      dates: sampledDates,
+      prices: sampledPrices,
+      normalised: sampledNorm,
+      daily_returns,
+      current: Number(current.toFixed(2)),
+      change: Number(chg.toFixed(2)),
+      pct_change: Number(pct_chg.toFixed(2)),
+      period_return: Number(total_ret.toFixed(2)),
+      ann_vol: annVol,
+      max_dd: Number(maxDd.toFixed(2)),
+      ...fetched.extremes,
+    };
+  }
 
   if (!Object.keys(result).length) {
     res.setHeader('Cache-Control', 'no-store');
