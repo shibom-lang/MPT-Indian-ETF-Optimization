@@ -27,6 +27,9 @@ test('all three exports retain order amounts, cash, projections and XML special 
         assert.ok(pdf.getTitle().includes(model.portfolios[key].name));
         const book=new ExcelJS.Workbook();
         await book.xlsx.load(await workbook(d));
+        assert.equal(book.getWorksheet('Holding tests').rowCount,10);
+        assert.equal(book.getWorksheet('Holding tests').getCell('C8').value,7);
+        assert.ok(book.getWorksheet('Stress tests').getCell('B2').value<0);
         const orders=book.getWorksheet('Orders').getSheetValues().slice(2);
         if (key==='equal') assert.ok(orders.some(row=>row[2]==='Banking & Financials'));
         const spent=orders.reduce((s,row)=>s+row[6],0);

@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import study from './validation.json' with {type:'json'};
 
 const navy=rgb(.05,.14,.25), teal=rgb(.01,.37,.34), red=rgb(.57,.07,.23);
-const paper=rgb(1,.968,.933), tint=rgb(.975,.91,.85);
+const paper=rgb(1,1,1), tint=rgb(.925,.95,.955);
 const money=x=>x.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=x=>x.toFixed(2)+'%';
 const clean=s=>String(s).replace(/[^ -~]/g,' ');
@@ -25,10 +25,11 @@ export async function portfolioPDF(d) {
     function start(title,subtitle) {
         page=doc.addPage([595,842]);
         rect(0,0,595,842,paper);
-        text('ETF Optima',40,783,24,serif);
+        text('ETF OPTIMA',40,786,13,bold);
+        text('INDIAN ETF RESEARCH',142,786,9,regular,teal);
         text('NSE   /   PORTFOLIO RESEARCH      '+String(doc.getPageCount()).padStart(2,'0'),555,786,10,bold,teal,320,true);
         rect(40,765,515,1.4,navy);
-        text(title,40,715,30,serif);
+        text(title,40,715,26,bold);
         text(subtitle,40,688,11,regular,teal);
         rect(40,55,515,1,navy);
         text(d.title+'   /   INR '+money(d.amount),40,34,9,bold,navy,262);
@@ -72,7 +73,15 @@ export async function portfolioPDF(d) {
     table(652,['Ticker','Target','Price','Units','Invested','Actual'],d.rows.map(a=>[
         a.ticker,pct(100*a.pct),money(a.price),a.units,money(a.value),pct(100*a.value/d.amount)
     ]),[127,65,77,60,112,74],32);
-    note(224,'Reconciliation',['Invested INR '+money(d.totalInvested)+'   +   cash INR '+money(d.cashRemainder)+'   =   INR '+money(d.amount),
+    text('Actual allocation including cash',40,245,12,bold);
+    let offset=40;
+    [...d.rows.map(a=>a.value),d.cashRemainder].forEach((value,i)=>{
+        const width=515*value/d.amount;
+        rect(offset,218,width,14,i===d.rows.length?tint:[navy,teal,rgb(.73,.49,.1),red,rgb(.34,.48,.57)][i%5]);
+        offset+=width;
+    });
+    text('Segments follow the table order. The pale segment represents cash.',40,200,9);
+    note(165,'Reconciliation',['Invested INR '+money(d.totalInvested)+'   +   cash INR '+money(d.cashRemainder)+'   =   INR '+money(d.amount),
         'A zero unit count means the target amount could not purchase one whole unit.',
         'Displayed percentages are rounded. Calculations use the underlying weights.']);
     start('Capital over time','Constant annual return assumption of '+pct(100*d.annualRate)+' on purchased units, before fees and taxes.');
@@ -119,11 +128,14 @@ export async function portfolioPDF(d) {
         text((i+1)+'  '+name,40,y+cell/2-3,9,bold,navy,86);
         matrix[i].forEach((v,j)=>{
             const x=130+j*cell;
-            rect(x,y,cell-1,cell-1,v<0?red:v>.5?teal:tint);
-            text(v.toFixed(2),x+cell/2-10,y+cell/2-3,9,regular,v<0||v>.5?paper:navy);
+            const strength=Math.min(1,Math.abs(v));
+            const hue=v<0?red:teal;
+            const shade=rgb(...[hue.red,hue.green,hue.blue].map(channel=>1-strength*(1-channel)));
+            rect(x,y,cell-1,cell-1,shade);
+            text(v.toFixed(2),x+cell/2-10,y+cell/2-3,9,regular,strength>.65?paper:navy);
         });
     });
-    note(150,'Reading the grid',['Column numbers match the rows. Green exceeds 0.50, red is negative. Correlations can change.',
+    note(150,'Reading the grid',['Column numbers match the rows. Teal is positive, red is negative. Darker shades are stronger.',
         'Zero can also indicate insufficient paired observations.']);
     start('Historical holding tests','Study through '+study.asOf+'   /   Rolling starts with fractional units and no rebalancing.');
     const rules=[['sharpe','Max Sharpe'],['minvol','Min Volatility'],['equal','Equal Weight']];
@@ -134,7 +146,9 @@ export async function portfolioPDF(d) {
     note(260,'Study assumptions',['Weights were estimated at each start with the then-eligible ETFs. Overlapping periods share data.',
         'Median and worst refer to cumulative gains after estimated costs and illustrative taxes on INR 100,000.',
         'The study assumes 0.05% execution cost per side, estimated fees and simplified taxes.',
-        'Losses count negative outcomes. Drawdown measures the largest decline before exit charges.']);
+        'Losses count negative outcomes. Drawdown measures the largest decline before exit charges.',
+        'Funds needed 253 earlier quotes. Pharma was ineligible at all five-year starts.',
+        'These results cannot validate a five-year allocation to Pharma. Mid150 uses proxy history.']);
     start('Market stress tests','Historical changes before costs and taxes   /   Study through '+study.asOf);
     table(650,['Event window',...rules.map(r=>r[1])],Object.entries(study.events).map(([dates,values])=>[
         dates,...rules.map(([k])=>pct(values[k]*100))

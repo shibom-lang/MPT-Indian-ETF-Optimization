@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import study from './validation.json' with {type:'json'};
 
 export async function workbook(d) {
     const book = new ExcelJS.Workbook();
@@ -46,5 +47,21 @@ export async function workbook(d) {
     sheet('ETF assumptions',['ETF','History source','Long term','Recent','Blended','Volatility','Max drawdown'],
         assets.map(a=>[a.id,d.model.historySources?.[a.short] || a.id,a.lt_return/100,a.ewma_return/100,a.ann_return/100,a.ann_vol/100,a.max_dd/100]),
         [null,null,percent,percent,percent,percent,percent]);
+    const rules = {sharpe:'Max Sharpe', minvol:'Minimum Volatility', equal:'Equal Weight'};
+    summary.addRows([
+        ['Historical study through',study.asOf],
+        ['Holding tests','INR 100,000, fractional units, no rebalancing. Gains include modeled costs and taxes.'],
+        ['Sample limits','Starts overlap. Pharma was ineligible for five-year starts. Mid150 uses a proxy.'],
+        ['Stress tests','Returns before fees and tax using weights estimated before each event.']
+    ]);
+    summary.getColumn(2).width = 96;
+    sheet('Holding tests',['Strategy','Years','Starts','Median gain','Worst gain','Losing starts','Worst drawdown'],
+        Object.entries(study.holds).flatMap(([years,group])=>Object.entries(rules).map(([key,name])=>{
+            const row=group[key];
+            return [name,Number(years),row.count,row.median,row.worst,row.losses,row.drawdown];
+        })),[null,'0','0',percent,percent,'0',percent]);
+    sheet('Stress tests',['Event window',...Object.values(rules)],
+        Object.entries(study.events).map(([dates,row])=>[dates,...Object.keys(rules).map(k=>row[k])]),
+        [null,percent,percent,percent]);
     return book.xlsx.writeBuffer();
 }
