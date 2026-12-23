@@ -1,18 +1,27 @@
-"""Run with python3 reports/validate_holdings.py from repository root."""
+"""Run with python3 research/backtests/validate_holdings.py from repository root."""
 from pathlib import Path
+import argparse
 import sys, json
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.mpt_core import compute_returns, optimize_portfolios
 
-out = ROOT / 'reports'
-p = pd.read_csv(out/'research_prices.csv.gz', index_col=0, parse_dates=True)
-rates = pd.read_csv(out/'auction_yields.csv', index_col=0, parse_dates=True).iloc[:,0]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--expanded', action='store_true', help='Use twenty settings instead of five')
+args = parser.parse_args()
+out = ROOT / 'research/results'
+grid = out / 'expanded' if args.expanded else out
+grid.mkdir(parents=True, exist_ok=True)
+settings = [(a,c) for a in (0,.2,.35,.5,1) for c in (.25,.35,.45,.55)] if args.expanded else [
+    (.35,.45), (.2,.35), (.35,.25), (.5,.45), (0,.45)
+]
+p = pd.read_csv(ROOT/'research/data/research_prices.csv.gz', index_col=0, parse_dates=True)
+rates = pd.read_csv(ROOT/'research/data/auction_yields.csv', index_col=0, parse_dates=True).iloc[:,0]
 assert p.index.is_monotonic_increasing and p.index.is_unique and (p.stack()>0).all()
 equity = {'NiftyBees','JuniorBees','BankBees','Mid150Bees','ITBees','PharmaBees'}
 debt = {'LiquidBees','GSec10Yr'}
@@ -68,10 +77,24 @@ for t in pd.date_range('2020-01-01','2026-10-01',freq='QS'):
         actual=forward.iloc[21]/forward.iloc[0]-1
         for name,a,b,y in zip(hist.columns,pred,mu*21/252,actual):
             predictions.append([t,name,a,b,y])
-    for recent,cap in [(.35,.45),(.2,.35),(.35,.25),(.5,.45),(0,.45)]:
+    for recent,cap in settings:
         _,m,s,_=compute_returns(hist,hybrid_alpha=recent)
         fit=optimize_portfolios(m,s,len(m),rf,cap,False)
-        assert fit['res_sh'].success and fit['res_mv'].success
+        for flag,key in [('res_sh','w_sharpe'),('res_mv','w_minvol')]:
+            if fit[flag].success: continue
+            from scipy.optimize import minimize
+            print('Analytic retry',t,recent,cap,key,fit[flag].message,flush=True)
+            def objective(x):
+                sx=s@x
+                var=x@sx
+                if key=='w_minvol': return var,2*sx
+                ex=x@m-rf
+                return -ex/np.sqrt(var),(ex*sx/var-m)/np.sqrt(var)
+            retry=minimize(objective,np.ones(len(m))/len(m),jac=True,method='SLSQP',
+                bounds=[(0,cap)]*len(m),constraints=dict(type='eq',fun=lambda x:x.sum()-1,jac=lambda x:np.ones_like(x)),
+                options=dict(ftol=1e-10,maxiter=1000))
+            assert retry.success, retry.message
+            fit[key]=retry.x
         for model in ['sharpe','minvol','equal']:
             if model=='equal' and (recent,cap)!=(.35,.45): continue
             w=fit['w_'+model]
@@ -90,7 +113,7 @@ for t in pd.date_range('2020-01-01','2026-10-01',freq='QS'):
                         if loser!=winner:
                             shocks.append([t,model,loser,winner,-.3*w[hist.columns.get_loc(loser)]+.2*w[hist.columns.get_loc(winner)]])
 d=pd.DataFrame(rows,columns='decision auction rate model recent cap years spread entry exit assets gross net after_tax drawdown'.split())
-d.to_csv(out/'holdings.csv',index=False)
+d.to_csv(grid/'holdings.csv',index=False)
 pd.DataFrame(shocks,columns='decision model loser winner impact'.split()).to_csv(out/'reversals.csv',index=False)
 pd.DataFrame(predictions,columns='decision asset ridge hybrid actual'.split()).to_csv(out/'forecasts.csv',index=False)
 
@@ -121,7 +144,7 @@ for model in ['sharpe','minvol']:
         y=test[(test.recent==.35)&(test.cap==.45)].set_index('decision')
         assert x.index.equals(y.index)
         selection.append([model,a,c,h,len(x),x.after_tax.median(),y.after_tax.median(),x.drawdown.min(),y.drawdown.min()])
-pd.DataFrame(selection,columns='model recent cap years count selected baseline selected_dd baseline_dd'.split()).to_csv(out/'holdout.csv',index=False)
+pd.DataFrame(selection,columns='model recent cap years count selected baseline selected_dd baseline_dd'.split()).to_csv(grid/'holdout.csv',index=False)
 
 # Publish a compact, dated study. The experimental forecasts never feed weights.
 study={'asOf':p.index[-1].date().isoformat(),'holds':{},'events':{}}

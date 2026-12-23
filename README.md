@@ -1,234 +1,85 @@
-# 📰 ETF Optima — Institutional Indian ETF Portfolio Optimizer (v4.0)
+# ETF Optima
 
-[![Vercel Deployment](https://img.shields.io/badge/Vercel-Deployed-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://web-six-zeta-72.vercel.app)
-[![Neon Postgres](https://img.shields.io/badge/Neon-Serverless%20Postgres-00E599?style=for-the-badge&logo=postgresql&logoColor=black)](https://neon.tech)
-[![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
-[![Tests](https://img.shields.io/badge/tests-Python%20%2B%20Node-blue?style=for-the-badge)](tests/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
+Compare three ways of allocating money across 11 Indian-listed ETFs. ETF Optima shows estimated risk and return, converts a budget into whole units, and lets readers examine how the rules behaved at different historical starting dates.
 
-**Live Production Terminal:** [https://web-six-zeta-72.vercel.app](https://web-six-zeta-72.vercel.app)  
-*(Real-time NSE ETF prices · Financial Times Editorial Interface · Option D Execution Depth · Neon Serverless Postgres)*
+[Open the website](https://web-six-zeta-72.vercel.app) · [Read the simulation study](research/Simulation-study.pdf) · [Reproduce the research](research/README.md)
 
----
+## What can an investor check?
 
-## 🏛️ Executive Summary
+- **Dashboard** shows price changes and available history. Check the dates before comparing funds with different listing histories.
+- **Compare** shows weights, risk measures, growth, drawdowns, pairwise correlations and historical stress periods.
+- **Calculator** rounds target amounts down to whole units and accounts for uninvested cash. The PDF and XLSX downloads use the calculator basket. Copying an order list leaves execution to the investor.
 
-**ETF Optima** is an institutional-grade quantitative Robo-Advisor designed for the Indian ETF ecosystem (NSE). Prepared under the analytical framework of the **NISM Research Analyst (RA Series 15)** certification, the system bridges Modern Portfolio Theory (MPT) with real-world exchange execution constraints.
+## Portfolio construction
 
-The project combines the following components.
-1. **Financial Times Editorial Design System:** Bespoke newsprint aesthetic (`#FFF1E5`), Oxford Navy typography (`#0C2340`), Claret drawdown accents (`#990F3D`), and monospaced tabular numerals (`JetBrains Mono`).
-2. **Execution calculator** converts target allocations into whole units and shows the cash left over. The order basket copies to the clipboard for manual review.
-3. **Hybrid optimizer** blends 65% historical data with 35% exponentially weighted estimates. Python uses SciPy SLSQP and JavaScript uses projected gradient optimization. Both solve for target weights before whole-unit rounding.
-4. **Neon Serverless PostgreSQL & Neon Auth:** Built-in Google OAuth + Email/Password authentication (`neon_auth.*`), multi-tenant relational schema (`public.profiles`, `public.portfolios`, `public.portfolio_holdings`, `public.etf_universe`, `public.backtest_runs`), and connection pooling via `@neondatabase/serverless`.
+| Rule | Objective | Allocation |
+|---|---|---|
+| Max Sharpe | Maximize estimated excess return per unit of portfolio volatility | Long only, up to 45% per eligible ETF |
+| Minimum Volatility | Minimize estimated portfolio variance | Same constraints |
+| Equal Weight | Divide the budget evenly | 1 divided by the number of eligible ETFs |
 
----
+The two optimizers require weights to sum to one. With a 45% ceiling at least three eligible funds are necessary. Prices can move actual weights beyond their initial targets between reviews.
 
-## End-to-End System Architecture
+The model combines 65% long-term estimates with 35% exponentially weighted estimates. The recent return half-life is 126 sessions and the covariance half-life is 63. The long-term covariance estimate retains variances and shrinks off-diagonal entries by 15%. Each return pair requires matching adjacent price observations.
 
-```mermaid
-flowchart TD
-    subgraph Client ["Client Browser (Financial Times UI)"]
-        UI1["Terminal /index.html"]
-        UI2["Market Dashboard /dashboard.html"]
-        UI3["Compare Studio /compare.html"]
-        D_DRAWER["Option D Order & Telemetry Drawer"]
-    end
+For weights $w$, expected annual returns $\mu$, annual covariance $\Sigma$ and the 91-day Treasury bill benchmark $r_f$, the model evaluates
 
-    subgraph Edge ["Vercel Serverless Edge (Node.js 20+)"]
-        API_P["/api/prices (Yahoo Finance Chart API v8)"]
-        API_H["/api/history (Multi-Horizon Return/Drawdown Engine)"]
-        API_C["/api/compare (Projected gradient and ETF correlation)"]
-        API_X["/api/excel (Multi-Sheet .xlsx Financial Model)"]
-        API_AUTH["/api/auth (Neon Managed Auth Proxy: Google + Email)"]
-        API_DB["/api/portfolios (Neon Serverless Postgres Gateway)"]
-    end
+$$
+R_p = w^T \mu, \qquad
+\sigma_p = \sqrt{w^T \Sigma w}, \qquad
+S_p = \frac{R_p - r_f}{\sigma_p}.
+$$
 
-    subgraph Database ["Neon Serverless PostgreSQL"]
-        NEON_POOL["Neon Connection Pooler (WebSocket / HTTP)"]
-        TBL_UNI["public.etf_universe (11 Active NSE Instruments)"]
-        TBL_PORT["public.portfolios (Authenticated User Models)"]
-        TBL_HOLD["public.portfolio_holdings (Constrained Weights)"]
-        TBL_BT["public.backtest_runs (Portfolio metric snapshots)"]
-    end
+The Python engine uses SciPy SLSQP. The JavaScript engine uses projected gradient optimization. A separate Monte Carlo comparison samples 10,000 capped allocations. Compare displays 1,000 of the points and the calculator PDF uses all 10,000. The sample count does not determine the optimized weights.
 
-    subgraph Core ["Quantitative Research Engine (Python 3.11)"]
-        SRC_MPT["src/mpt_core.py (SLSQP + fixed shrinkage)"]
-        SRC_BT["reports/validate_holdings.py (Historical validation)"]
-        SRC_REP["src/mpt_detailed_report.py (Vector PDF Generator)"]
-    end
+## Understanding the historical evidence
 
-    UI1 & UI2 & UI3 --> Edge
-    D_DRAWER --> API_DB
-    API_DB --> NEON_POOL
-    NEON_POOL --> TBL_UNI & TBL_PORT & TBL_HOLD & TBL_BT
-    Core -.->|Calibrates Frontier & Covariance Matrix| Edge
-```
+The saved study covers January 2019 through 11 December 2026. At each quarter, the test uses earlier prices and the last available earlier T-bill auction yield. Eligible ETFs need 253 earlier prices and a quote at the last prior session. A complete holding period must fit inside the dataset.
 
----
+| Holding period | Completed starts | First starting quarter | Last starting quarter |
+|---|---:|---|---|
+| 1 year | 23 | April 2020 | October 2025 |
+| 3 years | 15 | April 2020 | October 2023 |
+| 5 years | 7 | April 2020 | October 2021 |
 
-## 🎯 Option D: Institutional Execution Depth
+For example, the first two five-year investments ran from April 2020 to April 2025 and July 2020 to July 2025. They share most of their history. The seven windows cannot establish how today's allocation will perform. Pharma BeES lacked enough earlier quotes at every five-year start.
 
-Theoretical portfolio percentages often fail in practical execution due to odd-lot integer lot sizing. ETF Optima solves this by introducing **Option D Execution Math**:
+The [study](research/Simulation-study.pdf) separates fixed-unit holding tests, annual portfolio reviews, estimation sensitivity and simulated price paths. Fees and tax scenarios are illustrative. New listings, proxy histories and the use of today's fund universe limit comparisons. Long-term calculator projections assume a constant rate.
 
-$$\text{Shares}_i = \left\lfloor \frac{W_i \times \text{Capital}}{\text{LTP}_i} \right\rfloor$$
+## Repository map
 
-$$\text{Effective Capital Invested} = \sum_{i=1}^N \left( \text{Shares}_i \times \text{LTP}_i \right)$$
+| Location | Responsibility |
+|---|---|
+| [web](web/) | Vite pages, calculator, PDF and spreadsheet exports |
+| [api](api/) and [web/api](web/api/) | Serverless routes for the two deployment roots |
+| [src](src/) | Shared Python engine and report scripts |
+| [notebooks](notebooks/) | The two v-02 notebooks use the shared Python calculations |
+| [research](research/) | Dated data, backtests, simulations, validation and evidence tables |
+| [tests](tests/) | Portfolio constraints, calendar alignment, saved portfolios and downloads |
+| [Database setup](docs/database/NEON_POSTGRES_GUIDE.md) | Optional Neon configuration and [schema](docs/database/schema.sql) |
 
-$$\text{Unallocated Cash Buffer} = \text{Capital} - \text{Effective Capital Invested}$$
+## Local development
 
-$$\text{Uninvested Cash (\%)} = 100 \times \frac{\text{Unallocated Cash Buffer}}{\text{Capital}}$$
+Use Node.js 22.12+ and Python 3.11. From the repository root run
 
-* **Zero Fractional Shares:** Automatically computes exact whole-unit order counts for Zerodha, Groww, AngelOne, or Dhan.
-* **Cash Remainder Ledger:** Tracks exact residual cash down to ₹0.01.
-* **Partial execution warning** lists positions where the target amount cannot buy a whole unit.
-* **One-Click Broker Order Slip:** Formatted basket text ready for immediate clipboard paste into order pads.
-
----
-
-## 🔬 Mathematical Formulation
-
-### 1. Max Sharpe Portfolio (Tangency Portfolio)
-Maximizes excess expected return per unit of total portfolio risk:
-
-$$\max_{\mathbf{w}} \quad \frac{\mathbf{w}^T \boldsymbol{\mu} - R_f}{\sqrt{\mathbf{w}^T \boldsymbol{\Sigma} \mathbf{w}}}$$
-
-$$\text{subject to} \quad \sum_{i=1}^N w_i = 1, \quad 0 \le w_i \le 0.45 \quad \forall i$$
-
-Where:
-* $\boldsymbol{\mu}_{\text{hybrid}} = 0.65\,\boldsymbol{\mu}_{\text{LT}} + 0.35\,\boldsymbol{\mu}_{\text{EWMA}}$: Hybrid annualized return blending multi-year anchor ($65\%$) and 126-day half-life EWMA signal ($35\%$).
-* $\boldsymbol{\Sigma}_{\text{hybrid}} = 0.65\,\boldsymbol{\Sigma}_{\text{shrunk}} + 0.35\,\boldsymbol{\Sigma}_{\text{EWMA}}$ before numerical eigenvalue flooring. The long-term estimate preserves variances and multiplies off-diagonal covariances by 0.85. This is fixed diagonal shrinkage. The EWMA covariance has a 63-observation half-life.
-* $R_f$ uses the RBI 91-day Treasury bill yield when available. The web engine caches the rate and falls back to a configured value if retrieval fails. Check the source in the response metadata.
-* $w_i \le 0.45$ is a project choice to limit concentration in Max Sharpe and Minimum Volatility. Equal Weight assigns $1/N$ to each eligible fund. The 65/35 blend and 45% limit are assumptions whose effectiveness can vary by period.
-
-### 2. Minimum Volatility Portfolio
-Minimizes estimated variance subject to the same long-only and concentration constraints.
-
-$$\min_{\mathbf{w}} \quad \mathbf{w}^T \boldsymbol{\Sigma} \mathbf{w} \quad \text{s.t.} \quad \sum w_i = 1, \quad 0 \le w_i \le 0.45$$
-
-### 3. Downside Tail Risk (CVaR 95%)
-Calculates the Conditional Value at Risk (Expected Shortfall) during worst-case 5% left-tail market events:
-
-$$\text{CVaR}_\alpha(\mathbf{w}) = \mathbb{E} \left[ R_p \mid R_p \le \text{VaR}_\alpha(\mathbf{w}) \right]$$
-
----
-
-## 🌐 Curated 11-ETF Universe (NSE India)
-
-| Ticker | Asset Class | Benchmark | Role in Asset Allocation |
-| :--- | :--- | :--- | :--- |
-| **`NIFTYBEES.NS`** | Large-Cap Equity | Nifty 50 Index | Core domestic equity growth |
-| **`JUNIORBEES.NS`** | Next 50 Equity | Nifty Next 50 Index | Mid/large-cap alpha generation |
-| **`MID150BEES.NS`** | Mid-Cap Equity | Nifty Midcap 150 | High-beta compounding factor |
-| **`BANKBEES.NS`** | Financial Sector | Nifty Bank Index | High-liquidity structural banking play |
-| **`ITBEES.NS`** | Technology Sector | Nifty IT Index | Indian IT & export earnings exposure |
-| **`PHARMABEES.NS`** | Healthcare Sector | Nifty Pharma Index | Defensive domestic & global pharma |
-| **`MON100.NS`** | US Technology | Nasdaq 100 Index | Currency hedge & global tech exposure |
-| **`GOLDBEES.NS`** | Precious Metals | Domestic Gold Spot | Gold exposure for diversification |
-| **`SILVERBEES.NS`** | Industrial Metals | Domestic Silver Spot | High-beta commodity diversification |
-| **`GSEC10IETF.NS`** | Sovereign Debt | Nifty 10 Yr G-Sec Index | Duration-matched sovereign ballast |
-| **`LIQUIDBEES.NS`** | Cash Equivalent | Overnight Call Rate | Short-term liquidity exposure |
-
----
-
-## 🐘 Neon Serverless PostgreSQL Database
-
-ETF Optima supports multi-user portfolio tracking and backtest snapshot archiving powered by **Neon Postgres**:
-
-* **Connection Pooling:** Connects via `@neondatabase/serverless` over HTTP with zero connection setup overhead.
-* **Row-Level Security (RLS):** Strictly isolates user portfolios using cryptographic UUID tokens.
-* **Automated Migrations:** DDL schema in [`docs/database/schema.sql`](docs/database/schema.sql) seeds the 11-ETF catalog and establishes check constraints ($0 \le w_i \le 1$).
-
-### Provisioning on Vercel
-1. Open your Vercel Project Dashboard $\rightarrow$ **Storage** $\rightarrow$ **Connect Neon Postgres**.
-2. Run the SQL script from [`docs/database/schema.sql`](docs/database/schema.sql) in the Neon Console.
-3. For comprehensive setup instructions, see the [`Neon Postgres Guide`](docs/database/NEON_POSTGRES_GUIDE.md).
-
----
-
-## 📁 Repository Structure
-
-```
-.
-├── api/                                  # Root Vercel Edge Serverless Handlers (Pure Node.js)
-│   ├── _auth.js                          # Neon Auth Session & Profile Helpers
-│   ├── _hybridEngine.js                  # 3-Layer Hybrid EWMA+Shrinkage Engine & Live RBI Rf
-│   ├── auth.js                           # Neon Managed Auth Proxy (Google OAuth + Email)
-│   ├── compare.js                        # Projected gradient optimizer and correlation heatmap
-│   ├── db.js                             # Neon Postgres HTTP Client
-│   ├── excel.js                          # Multi-Sheet .xlsx Financial Model Generator
-│   ├── history.js                        # Multi-Horizon Return & Drawdown Service
-│   ├── portfolios.js                     # Authenticated Portfolio CRUD & Catalog API
-│   └── prices.js                         # Real-Time Yahoo Finance Ingestion
-├── docs/                                 # Architectural Documentation & Schemas
-│   ├── database/
-│   │   ├── NEON_POSTGRES_GUIDE.md        # Neon Serverless Postgres Integration Guide
-│   │   └── schema.sql                    # Production PostgreSQL DDL & Seed Script
-│   └── generate_docs.py                  # HTML Documentation Generator
-├── notebooks/                            # Quantitative Research Lab
-│   ├── 01_exploratory_analysis.ipynb     # Original v1 Exploratory Notebook (Preserved)
-│   ├── v-02_exploratory_analysis.ipynb   # Hybrid 11-ETF Summary Notebook
-│   └── v-02_interactive_analysis.ipynb   # Interactive 11-ETF Hybrid MPT Lab
-├── src/                                  # Offline Quantitative Modeling Core
-│   ├── api_python/                       # Python API Reference Modules
-│   ├── mpt_core.py                       # SciPy SLSQP Solver, Hybrid EWMA, Live RBI Rf
-│   ├── mpt_detailed_report.py            # 10-Page Institutional Vector PDF Generator
-│   ├── mpt_indian_etf_analysis.py        # Chart & A4 Dashboard Utility
-│   └── mpt_white_pdf.py                  # Single-Page White PDF Generator
-├── tests/                                # Python and JavaScript tests
-│   ├── test_optimizer.py                 # Hybrid & SLSQP Optimization Unit Tests
-│   ├── test_report_generation.py         # PDF Asset & Parameter Checks
-│   └── test_schema_syntax.py             # PostgreSQL DDL & Seed Tests
-├── web/                                  # Vite Frontend Application
-│   ├── api/                              # Local Vite API Mirror
-│   ├── public/                           # Static Assets (Reports, Icons)
-│   ├── compare.html                      # Financial Times Compare Studio
-│   ├── dashboard.html                    # Financial Times Live Market Dashboard
-│   ├── index.html                        # Financial Times Main Landing Terminal
-│   ├── main.js                           # Reactive State & Option D Execution Engine
-│   ├── style.css                         # Financial Times Typography & Newsprint Palette
-│   └── vite.config.js                    # Multi-Page Build Configuration
-├── package.json                          # Root Node Dependencies & Build Scripts
-├── requirements-core.txt                 # Quantitative Python Requirements
-└── vercel.json                           # Production Vercel Build Orchestrator
-```
-
----
-
-## ⚡ Quickstart & Local Development
-
-### 1. Prerequisites
-* **Node.js:** `v20.11.0` or higher
-* **Python:** `v3.10` or `3.11` (for offline research core)
-
-### 2. Frontend Development Server
 ```bash
-# Clone the repository
-git clone https://github.com/shibom-lang/MPT-Indian-ETF-Optimization.git
-cd MPT-Indian-ETF-Optimization
-
-# Install dependencies and launch Vite
-npm install
-cd web && npm install && npm run dev
+npm --prefix web ci
+npm --prefix web run dev
 ```
-Navigate to `http://localhost:5173` to explore the main terminal, `/dashboard.html`, or `/compare.html`.
 
-### 3. Running the tests
+Vite serves the frontend. The local Vite server alone does not run the serverless routes. For end-to-end use, run the linked Vercel project with its environment configured. Keep credentials outside Git.
+
+### Build and test
+
 ```bash
-# Set up Python environment
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-core.txt pytest
-
-# The calendar parity test also requires Node.js.
-python -m pytest tests/ -v
+python -m pip install -r requirements-core.txt pytest
+python -m pytest -q
 node --test tests/*.test.mjs
+npm --prefix web run build
 ```
 
----
+The Python calendar test invokes Node. The optional database integration test uses an isolated PostgreSQL instance when `PGLITE_MODULE` points to the PGlite module entry file. Research dependencies and replay commands are in the [research guide](research/README.md).
 
-## 🛡️ License & Disclaimer
-
-Distributed under the **MIT License**.
-
-> **Disclaimer:** This software is strictly for educational, scientific, and quantitative research purposes. It does not constitute investment or financial advice. The models and outputs do not guarantee future performance. Please consult a SEBI-registered investment advisor before making financial investments.
+ETF Optima is an educational research project. Historical simulations and estimated allocations do not guarantee future returns.

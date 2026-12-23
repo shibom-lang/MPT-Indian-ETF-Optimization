@@ -657,12 +657,13 @@ export function computeHybridModel(rawResolved, rfInfo) {
     equal: sampled(sEq.dd, 0),
   };
 
-  // Monte Carlo (1,200 capped-simplex portfolios in < 5ms, lightweight payload)
+  // Comparison sample only. The optimizer solves the targets separately.
+  const portfolioCount = 10_000;
   const rng = mulberry32(42);
   const mcVols = [];
   const mcRets = [];
   const mcSharpes = [];
-  for (let k = 0; k < 1200; k++) {
+  for (let k = 0; k < portfolioCount; k++) {
     // Exponential variates -> Dirichlet(1)
     const raw = Array.from({ length: n }, () => -Math.log(Math.max(1e-12, rng())));
     const sum = raw.reduce((a, b) => a + b, 0);

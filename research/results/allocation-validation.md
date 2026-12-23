@@ -1,4 +1,4 @@
-# Allocation sensitivity validation
+# Preliminary allocation study with assumed rates
 
 Saved December 11, 2026 price snapshot; current corrected Python covariance. Quarterly starting dates, at least 252 prior price observations per eligible asset. Buy and hold, fractional units. Fixed assumed risk-free scenarios of 3%, 5%, 7% are sensitivity tests, not historical rates. Net returns apply an illustrative 0.5% total wealth drag, not modeled brokerage/taxes. No future observations enter optimization. Current asset universe and overlapping windows limit inference; histories include the existing proxy data.
 

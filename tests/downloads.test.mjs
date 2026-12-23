@@ -12,7 +12,7 @@ const { PDFDocument } = require('pdf-lib');
 const ExcelJS = require('exceljs');
 
 test('all three exports retain order amounts, cash, projections and XML special characters',async()=>{
-    const file = new URL('../reports/research_prices.csv.gz',import.meta.url);
+    const file = new URL('../research/data/research_prices.csv.gz',import.meta.url);
     const [header,...rows] = gunzipSync(readFileSync(file)).toString().trim().split('\n').map(line=>line.split(','));
     const inputs = UNIVERSE.map(a=>{
         const i=header.indexOf(a.short);

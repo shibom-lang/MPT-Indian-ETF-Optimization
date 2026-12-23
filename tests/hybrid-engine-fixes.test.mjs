@@ -92,7 +92,7 @@ for (const [name, engine] of [['root API', rootEngine], ['web API', webEngine]])
     assert.ok(model.asset_stats.every(s => s.ann_vol > 0.5));
   });
 
-  test(`${name} Monte Carlo cloud strictly obeys the 45% single-asset cap`, () => {
+  test(`${name} 10,000-portfolio Monte Carlo sample obeys the 45% single-asset cap`, () => {
     // Asset 0 has high positive return; assets 1 & 2 have 0% return.
     // Under a strict 45% cap, no portfolio return can exceed 45% of Asset 0's annualized return.
     const highRetCloses = Array.from({ length: 60 }, (_, i) => 100 * Math.pow(1.004, i));
@@ -108,6 +108,10 @@ for (const [name, engine] of [['root API', rootEngine], ['web API', webEngine]])
     const model = engine.computeHybridModel(rawAssets, { rate: 0.06, source: 'Test' });
     const [s0, s1, s2] = model.asset_stats;
     const maxCappedReturn = 0.45 * s0.ann_return + 0.45 * Math.max(s1.ann_return, s2.ann_return) + 0.10 * Math.min(s1.ann_return, s2.ann_return);
+    for (const key of ['returns', 'vols', 'sharpes']) {
+      assert.equal(model.monte_carlo[key].length, 10_000, key);
+      assert.ok(model.monte_carlo[key].every(Number.isFinite), key);
+    }
     const maxMcReturn = Math.max(...model.monte_carlo.returns);
     assert.ok(
       maxMcReturn <= maxCappedReturn + 0.05,

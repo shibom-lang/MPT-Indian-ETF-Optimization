@@ -2,8 +2,10 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import simpleSplit
 from pathlib import Path
 import pandas as pd
-out=Path(__file__).resolve().parent
-c=Canvas(str(out.parent/'fix.pdf'),pagesize=(595,842))
+out=Path(__file__).resolve().parents[1]/'results'
+# This generator preserves the 13 December study. Keep it separate from the current guide.
+(out.parent/'output').mkdir(exist_ok=True)
+c=Canvas(str(out.parent/'output'/'fix-2026-12-13-replay.pdf'),pagesize=(595,842))
 c.setTitle('ETF Optima | Mathematical fixes and validation')
 ink='#142D45';teal='#00685F'
 def line(x,y,s,size=11,font='Helvetica',color=ink):
@@ -102,7 +104,7 @@ para('Saved adjusted market series through 11 Dec 2026. RBI DBIE report 307 via 
 for label,url in [('Auction data  /  Measure of India','https://measure.thisindianlife.today/data/rates-tbill-91/'),('Taxes  /  AMFI mutual fund tax regime','https://www.amfiindia.com/investor/knowledge-center-info?zoneName=TaxRegimeForMutualFunds'),('Charges  /  Zerodha delivery fee schedule','https://zerodha.com/charges')]:
     line(44,y,label,10,'Helvetica-Bold',teal);c.linkURL(url,(44,y-2,350,y+11));y-=16
 y-=8
-para('From the repository root run python3 reports/validate_holdings.py and then python3 reports/build_fix.py. Requires the project Python dependencies, scikit-learn and ReportLab. The separate earlier sensitivity report used fixed rates and different screens.')
+para('From the repository root run python3 research/backtests/validate_holdings.py and then python3 research/documents/build_fix.py. Requires the project Python dependencies, scikit-learn and ReportLab. The separate earlier sensitivity report used fixed rates and different screens.')
 import json
 web=json.loads((out/'web_scenarios.json').read_text())
 page(7,'Why Pharma reaches the ceiling','Website engine replay   /   11 December 2026 prices   /   6.1449% annual T-bill yield')
@@ -132,5 +134,5 @@ for i in range(3):
     table(data,[92,92,44,46,46,62,62,63])
     para('Monthly starts use the first available common close and the last common close by each anniversary. A win means A earned a strictly higher cumulative price return than B before trading costs and tax. A dash indicates insufficient history. Overlapping starts are dependent.')
     para('Leadership reversed in 52 of 55 eligible pairs at one year, 28 of 36 at three years and 17 of 28 at five years. The range of rolling Pearson correlations shows why a single historical correlation is an incomplete risk estimate.')
-    para('Reproduce the appendix with python3 reports/pairs.py and node reports/check_web.mjs before rebuilding this document. Raw comparisons are in pair_windows.csv.')
+    para('Run pairs.py and check_web.mjs first. See the research README and pair_windows.csv.')
 c.save()

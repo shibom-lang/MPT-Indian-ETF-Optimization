@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 const file=name=>new URL(name,import.meta.url);
-const source=fs.readFileSync(file('../web/api/_hybridEngine.js'),'utf8');
-const [header,...lines]=gunzipSync(fs.readFileSync(file('research_prices.csv.gz'))).toString().trim().split('\n');
+const source=fs.readFileSync(file('../../web/api/_hybridEngine.js'),'utf8');
+const [header,...lines]=gunzipSync(fs.readFileSync(file('../data/research_prices.csv.gz'))).toString().trim().split('\n');
 const data=header.split(',').slice(1).map((name,i)=>[name,lines.map(line=>{
  const row=line.split(',');return {date:row[0],close:Number(row[i+1])};
 }).filter(v=>v.close>0)]);
@@ -16,6 +16,6 @@ for(const [alpha,cap,rate] of [[.35,.25,.061449],[.35,.35,.061449],[.35,.45,.061
  const model=e.computeHybridModel(assets,{rate,source:'Research scenario'});
  results.push({alpha,cap,rate,...model.portfolios.maxsharpe,stats:model.asset_stats});
 }
-fs.writeFileSync(file('web_scenarios.json'),JSON.stringify(results,null,2));
+fs.writeFileSync(file('../results/web_scenarios.json'),JSON.stringify(results,null,2));
 for(const x of results)console.log(x.cap,x.weights.PharmaBees,x.weights.GoldBees,x.metrics.sharpe);
 console.log(results[2].stats.filter(x=>['GoldBees','PharmaBees'].includes(x.short)))

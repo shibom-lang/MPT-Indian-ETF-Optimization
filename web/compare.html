@@ -442,7 +442,8 @@
                 </div>
             </div>
             <div class="widget">
-                <div class="widget-title">Efficient Frontier — Monte Carlo (10,000 Portfolios)</div>
+                <div class="widget-title">Monte Carlo portfolios</div>
+                <p id="mc-count" style="font-size:0.8rem; color:var(--ft-text-muted); margin:0 0 0.5rem;"></p>
                 <div class="chart-wrap chart-h300">
                     <canvas id="efChart"></canvas>
                 </div>
@@ -891,10 +892,13 @@ function renderDrawdownChart(data) {
 /* ── Efficient Frontier Scatter ── */
 function renderEFChart(data) {
     const mc = data.monte_carlo;
-    const step = Math.ceil(mc.vols.length / 1000);
+    const step = Math.max(1, Math.ceil(mc.vols.length / 1000));
     const mcVols = mc.vols.filter((_, i) => i % step === 0);
     const mcRets = mc.returns.filter((_, i) => i % step === 0);
     const mcSR   = mc.sharpes.filter((_, i) => i % step === 0);
+    document.getElementById('mc-count').textContent = mc.vols.length
+        ? `${mc.vols.length.toLocaleString('en-US')} simulated · ${mcVols.length.toLocaleString('en-US')} shown`
+        : 'Simulation data unavailable';
     const maxSR  = Math.max(...mcSR);
     const minSR  = Math.min(...mcSR);
 
@@ -1226,7 +1230,7 @@ async function loadCompareData(force = false) {
     let cachedRaw = null;
     if (!force) {
         try {
-            const c = localStorage.getItem('etf_optima_hybrid_v7');
+            const c = localStorage.getItem('etf_optima_hybrid_v8');
             if (c) {
                 const parsed = JSON.parse(c);
                 if (Date.now() - parsed.ts <= 30 * 60 * 1000 && parsed.data?.portfolios) {
@@ -1243,7 +1247,7 @@ async function loadCompareData(force = false) {
         if (status) status.textContent = 'Loading live data…';
     }
 
-    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=7';
+    const url = force ? '/api/compare?refresh=1' : '/api/compare?model=8';
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1251,7 +1255,7 @@ async function loadCompareData(force = false) {
         if (raw.error) throw new Error(raw.error);
 
         try {
-            localStorage.setItem('etf_optima_hybrid_v7', JSON.stringify({ ts: Date.now(), data: raw }));
+            localStorage.setItem('etf_optima_hybrid_v8', JSON.stringify({ ts: Date.now(), data: raw }));
         } catch (_) {}
         applyCompareRender(raw);
 

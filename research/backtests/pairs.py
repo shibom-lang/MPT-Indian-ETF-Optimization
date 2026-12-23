@@ -4,10 +4,11 @@ from pathlib import Path
 import sys
 import numpy as np
 import pandas as pd
-out=Path(__file__).resolve().parent
-sys.path.insert(0,str(out.parent))
+root=Path(__file__).resolve().parents[1]
+out=root/"results"
+sys.path.insert(0,str(root.parent))
 from src.mpt_core import compute_returns,optimize_portfolios
-p=pd.read_csv(out/'research_prices.csv.gz',index_col=0,parse_dates=True)
+p=pd.read_csv(root/'data/research_prices.csv.gz',index_col=0,parse_dates=True)
 rows=[]; windows=[]
 for a,b in combinations(p,2):
     x=p[[a,b]].dropna()

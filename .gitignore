@@ -50,3 +50,13 @@ web/package-lock.json
 
 
 
+
+# Private project history and local study replays
+/ETF internal record.md
+/reports/archive/
+/reports/builders/
+/resume-website/
+.venv/
+!research/Simulation-study.pdf
+/research/results/cloud.csv
+/research/results/*.csv.gz

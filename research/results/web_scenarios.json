@@ -8,14 +8,14 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 17.36,
+      "BankBees": 17.360950266894427,
       "Mid150Bees": 0,
       "Nasdaq100": 25,
-      "GoldBees": 16.78,
+      "GoldBees": 16.78032688561635,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 15.86,
+      "ITBees": 15.858722847489284,
       "PharmaBees": 25
     },
     "metrics": {
@@ -260,14 +260,14 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 11.94,
+      "BankBees": 11.936964935779232,
       "Mid150Bees": 0,
-      "Nasdaq100": 28.13,
-      "GoldBees": 12.72,
+      "Nasdaq100": 28.12824656517096,
+      "GoldBees": 12.719826076784251,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 12.21,
+      "ITBees": 12.214962422265586,
       "PharmaBees": 35
     },
     "metrics": {
@@ -512,15 +512,15 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 8.72,
+      "BankBees": 8.721533065349497,
       "Mid150Bees": 0,
-      "Nasdaq100": 25.84,
-      "GoldBees": 10.5,
+      "Nasdaq100": 25.83743354874919,
+      "GoldBees": 10.504590077475175,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 9.94,
-      "PharmaBees": 45
+      "ITBees": 9.936443308426167,
+      "PharmaBees": 44.999999999999964
     },
     "metrics": {
       "return": 20.24,
@@ -764,15 +764,15 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 5.25,
+      "BankBees": 5.2538605525823785,
       "Mid150Bees": 0,
-      "Nasdaq100": 24.43,
-      "GoldBees": 7.78,
+      "Nasdaq100": 24.42999340611266,
+      "GoldBees": 7.7793421000918155,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 7.66,
-      "PharmaBees": 54.88
+      "ITBees": 7.656170322676944,
+      "PharmaBees": 54.88063361853619
     },
     "metrics": {
       "return": 20.65,
@@ -1016,15 +1016,15 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 5.25,
+      "BankBees": 5.253860552582356,
       "Mid150Bees": 0,
-      "Nasdaq100": 24.43,
-      "GoldBees": 7.78,
+      "Nasdaq100": 24.42999340611265,
+      "GoldBees": 7.779342100091786,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 7.66,
-      "PharmaBees": 54.88
+      "ITBees": 7.656170322676918,
+      "PharmaBees": 54.8806336185362
     },
     "metrics": {
       "return": 20.65,
@@ -1268,15 +1268,15 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 1.71,
+      "BankBees": 1.7073910702598056,
       "Mid150Bees": 0,
-      "Nasdaq100": 32.06,
-      "GoldBees": 35.51,
+      "Nasdaq100": 32.06127687208521,
+      "GoldBees": 35.506053280395086,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 10.64,
-      "PharmaBees": 20.08
+      "ITBees": 10.64287520764839,
+      "PharmaBees": 20.0824035696115
     },
     "metrics": {
       "return": 20.35,
@@ -1520,15 +1520,15 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 9.21,
+      "BankBees": 9.20578661270681,
       "Mid150Bees": 0,
-      "Nasdaq100": 24.41,
-      "GoldBees": 11.4,
+      "Nasdaq100": 24.41100064765157,
+      "GoldBees": 11.398104058360644,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 9.99,
-      "PharmaBees": 45
+      "ITBees": 9.985108681280899,
+      "PharmaBees": 44.99999999999999
     },
     "metrics": {
       "return": 20.09,
@@ -1772,14 +1772,14 @@
     "weights": {
       "NiftyBees": 0,
       "JuniorBees": 0,
-      "BankBees": 8.15,
+      "BankBees": 8.14986047347171,
       "Mid150Bees": 0,
-      "Nasdaq100": 27.52,
-      "GoldBees": 9.45,
+      "Nasdaq100": 27.521245256667353,
+      "GoldBees": 9.449651174071432,
       "SilverBees": 0,
       "GSec10Yr": 0,
       "LiquidBees": 0,
-      "ITBees": 9.88,
+      "ITBees": 9.879243095789603,
       "PharmaBees": 45
     },
     "metrics": {
